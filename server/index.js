@@ -10,6 +10,7 @@ const cors = require("cors");
 const DB = require("./db");
 const { OAuth2Client } = require("google-auth-library");
 const { sendCode, sendEmail, sendMerchantApplication, sendBanNotice, sendMerchantDecision } = require("./mail");
+const Events = require("./analytics/events");
 
 const PORT = Number(process.env.PORT) || 10000;
 const ORIGINS = (process.env.ALLOWED_ORIGINS || "http://localhost:8000").split(",").map((s) => s.trim()).filter(Boolean);
@@ -52,6 +53,9 @@ if (MOBILE_ONLY) {
     next();
   });
 }
+
+/* analytics hooks (set by ./analytics/routes once mounted; no-ops until then) */
+const hooks = { orderEvent: () => {} };
 
 /* ---------- helpers ---------- */
 const C = DB.col;
@@ -551,7 +555,9 @@ app.post("/api/orders", wrap(async (req, res) => {
     student: { id: s._id, name: s.name, cls: s.cls, phone: s.phone, email: s.email },
     createdAt: Date.now(), ...(print ? { print } : {}),
   };
-  await C.orders.insertOne({ _id: id, vendorId: row._id, studentId: s._id, status: "placed", data, createdAt: new Date() });
+  const analytics = await Events.placementSnapshot(C, row, (await studentTrustProfile(s._id)).score);
+  await C.orders.insertOne({ _id: id, vendorId: row._id, studentId: s._id, status: "placed", data, createdAt: new Date(), analytics });
+  hooks.orderEvent(row._id, { orderId: id, status: "placed" });
   if (file) await C.printFiles.insertOne({ _id: id, dataUrl: file });
   res.json({ order: { ...data, status: "placed" } });
 }));
@@ -663,7 +669,8 @@ app.post("/api/mobile/orders", orderLimit, wrap(async (req, res) => {
     await C.students.updateOne({ _id: student._id }, {
       $set: { lastOrderAt: new Date(), ...(fee ? { feeOrderId: id } : {}) },
     }, { session });
-    await C.orders.insertOne({ _id: id, studentId: student._id, vendorId: vendor._id, data, status: "placed", createdAt: new Date() }, { session });
+    const analytics = await Events.placementSnapshot(C, vendor, data.student.trust && data.student.trust.score, session);
+    await C.orders.insertOne({ _id: id, studentId: student._id, vendorId: vendor._id, data, status: "placed", createdAt: new Date(), analytics }, { session });
     if (file) await C.printFiles.insertOne({ _id: id, dataUrl: file }, { session });
     return { order: { ...data, status: "placed" } };
   }).catch(async err => {
@@ -673,13 +680,14 @@ app.post("/api/mobile/orders", orderLimit, wrap(async (req, res) => {
     return { order: orderOut(order) };
   });
   if (result.error) return fail(res, result.status, result.error);
+  hooks.orderEvent(vendor._id, { orderId: id, status: "placed" });
   return res.json(result);
 }));
 
 async function changeMobileOrder(filter, status, session) {
-  return C.orders.findOneAndUpdate(filter, {
+  return C.orders.findOneAndUpdate(filter, Events.withStatusEvent({
     $set: { status, "data.updatedAt": Date.now() },
-  }, { returnDocument: "before", session });
+  }, status), { returnDocument: "before", session });
 }
 
 async function settleMobileOrder(order, status, session) {
@@ -979,6 +987,8 @@ app.put("/api/vendor/me", wrap(async (req, res) => {
     inStock: m.inStock !== false, cat: str(m.cat, 20) || "Menu",
   })).filter((m) => m.name);
   await C.vendors.updateOne({ _id: v._id }, { $set: set });
+  if (set["data.menu"]) await Events.logStockChanges(C, v._id, v.data.menu, set["data.menu"]).catch((e) => console.error("stock event", e.message));
+  hooks.orderEvent(v._id);
   res.json({ vendor: vendorOut(await C.vendors.findOne({ _id: v._id })) });
 }));
 
@@ -1144,8 +1154,9 @@ app.put("/api/vendor/orders/:id", wrap(async (req, res) => {
   const status = String(req.body.status || "");
   if (!(NEXT[o.status] || []).includes(status)) return fail(res, 409, `Can't change this order from "${o.status}" to "${status}".`);
   // only if nobody changed it in the meantime
-  const upd = await C.orders.updateOne({ _id: o._id, status: o.status }, { $set: { status, "data.updatedAt": Date.now() } });
+  const upd = await C.orders.updateOne({ _id: o._id, status: o.status }, Events.withStatusEvent({ $set: { status, "data.updatedAt": Date.now() } }, status));
   if (!upd.modifiedCount) return fail(res, 409, "This order was just changed. Refresh and try again.");
+  hooks.orderEvent(v._id, { orderId: o._id, status });
   // keep the free database small: a print file isn't needed once the job is finished
   if (["collected", "rejected", "no_show"].includes(status)) await C.printFiles.deleteOne({ _id: o._id });
   let strike = null;
@@ -1179,6 +1190,7 @@ app.put("/api/mobile/vendor/orders/:id", orderLimit, wrap(async (req, res) => {
     return { strike: await settleMobileOrder(order, status, session) };
   });
   if (!result) return fail(res, 409, "The order changed or is no longer available. Refresh and try again.");
+  hooks.orderEvent(vendor._id, { orderId: req.params.id, status });
   return res.json({ ok: true, strike: await notifyStrike(result.strike) });
 }));
 
@@ -1284,6 +1296,9 @@ if (MOBILE_ONLY) {
     return privacyPage(res, "Account deleted", "<p>Your Campus Vendors student account and app data have been deleted.</p>");
   }));
 }
+
+/* analytics, model inference and research endpoints (server/analytics) */
+require("./analytics/routes").mount(app, { C, DB, hooks, loadStudent, needStudent, needVendor, fail, wrap, str, canonicalGmail, ADMIN_EMAIL, PRODUCTION });
 
 app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);

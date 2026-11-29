@@ -93,3 +93,20 @@ sheets/*.csv      templates for Google Sheets
 - The vendor PIN is for the demo only. Real login would need a backend (e.g. Firebase or Supabase).
 - Files over about 3 MB can't be kept in demo storage. The order still goes through, but the vendor can't download the file.
 - Vendors are sample data. Replace them with the real shops from your survey mapping.
+
+## Analytics and research models (branch `web-analytics-upgrade`)
+
+The website now includes the five models from the team's research paper, each with its research baseline and an advanced model compared on the same chronological data:
+- live wait estimates on shop cards
+- "Recommended for you", "Order again", "Popular", "Trending" and "Bought together" on the home page
+- a merchant **Analytics** page (sales, queue, 7-day forecast, customers, trust bands)
+- an administrator **Research analytics** page with CSV/JSON export
+
+No real-world accuracy has been measured yet. Pages say "limited history" until enough orders exist.
+
+Details, methodology, deviations, API and schema: [`server/analytics/README.md`](server/analytics/README.md). Environment variables: [`server/.env.example`](server/.env.example).
+
+```bash
+cd server && npm ci && npm test   # unit + API tests
+npm run analytics:benchmark        # pipeline check on synthetic data (not accuracy)
+```

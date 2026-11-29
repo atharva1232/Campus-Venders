@@ -46,11 +46,14 @@
     /* Pull the latest from the server. Returns true when something visible changed. */
     async sync() {
       const started = Date.now();
+      const sentVendorToken = get(VENDOR_KEY);
       const d = await api("GET", "/api/sync");
       if (d.error) { this.lastError = d.error; return false; }
       this.lastError = null;
       if (window.Auth) window.Auth.applySync(d);
-      if (get(VENDOR_KEY) && !d.vendorId) set(VENDOR_KEY, null); // shop session expired
+      // shop session expired, but only if this reply was for the token we still hold
+      // (a refresh that started before a fresh login must not log the shop out)
+      if (get(VENDOR_KEY) && !d.vendorId && get(VENDOR_KEY) === sentVendorToken) set(VENDOR_KEY, null);
       const orders = new Map();
       (d.myOrders || []).concat(d.vendorOrders || []).forEach((o) => orders.set(o.id, o));
       const feedback = new Map();
@@ -62,7 +65,7 @@
       const before = JSON.stringify([this.state.vendors, this.state.orders, this.state.feedback]);
       Object.assign(this.state, next);
       set(CACHE_KEY, JSON.stringify({ vendors: next.vendors }));
-      this.vendorId = d.vendorId || null;
+      if (get(VENDOR_KEY) === sentVendorToken) this.vendorId = d.vendorId || null;
       this.ready = true;
       return before !== JSON.stringify([next.vendors, next.orders, next.feedback]);
     },

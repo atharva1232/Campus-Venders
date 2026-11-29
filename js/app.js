@@ -17,7 +17,13 @@
     const h = Math.round(m / 60); return h < 24 ? h + " hr ago" : Math.round(h / 24) + " d ago";
   };
   const clock = (ts) => new Date(ts).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
-  const waitMin = (v) => (v.status === "closed" ? 0 : Math.round(v.queue * v.avgServe));
+  /* wait estimate: research-baseline (or selected ML) estimate from the server; local fallback until it loads */
+  const waitMin = (v) => {
+    const w = window.Analytics && window.Analytics.wait(v.id);
+    if (w && w.minutes != null) return w.minutes;
+    return v.status === "closed" ? 0 : Math.round((v.queue + 1) * (v.avgServe || 2));
+  };
+  const waitBadge = (v) => (window.Analytics ? window.Analytics.waitBadge(v.id) : "");
   const avgRating = (v) => (v.ratings && v.ratings.length ? v.ratings.reduce((a, r) => a + r.stars, 0) / v.ratings.length : null);
   const STATUS_LABEL = { open: "Open", busy: "Busy", closed: "Closed" };
   const ORDER_LABEL = { placed: "Sent to vendor", accepted: "Being prepared", ready: "Ready for pickup", collected: "Collected", rejected: "Declined", no_show: "Not collected" };
@@ -347,8 +353,14 @@
           <a class="btn" href="#/orders">My orders${live ? ` · ${live} in progress` : ` (${os.length})`}</a>
           <button class="btn" id="slogout">Log out</button>
         </div>
+        <div class="card"><h3>Personalised suggestions</h3>
+          <label class="switch"><input type="checkbox" id="persoToggle" ${!(window.Analytics && window.Analytics.recs() && window.Analytics.recs().personalised === false) ? "checked" : ""}><span></span> Use my order history to suggest items</label>
+          <p class="small muted">When off, you only see what's popular on campus. Your history is never shown to shops or used to change prices.</p>
+        </div>
       </div>
     `);
+    const pt = document.getElementById("persoToggle");
+    if (pt) pt.onchange = async () => { const r = await window.Analytics.setPersonalise(pt.checked); if (r.error) { pt.checked = !pt.checked; return toast(r.error, "err"); } window.Analytics.resetRecs(); toast(pt.checked ? "Personalised suggestions on" : "Personalised suggestions off"); };
     document.getElementById("sedit").onsubmit = async (e) => {
       e.preventDefault();
       const cls = e.target.cls.value.trim(), phone = cleanPhone(e.target.phone.value);
@@ -375,7 +387,7 @@
     const src = S.lastError ? `<span class="warn">Offline: showing the last saved shop list</span>` : "Live";
     return `<footer class="foot">
       <div>Campus Vendor Directory · Design Thinking Lab, RVCE · SDG 9 & SDG 17</div>
-      <div class="muted">${src} · <a href="#/poster">QR poster</a></div>
+      <div class="muted">${src} · <a href="#/poster">QR poster</a> · <a href="#/research">Research analytics</a></div>
     </footer>`;
   }
 
@@ -412,6 +424,7 @@
           <div><b>${v.status === "closed" ? "—" : v.queue}</b><span>in queue</span></div>
           <div><b>${r ? r.toFixed(1) + "★" : "New"}</b><span>${r ? v.ratings.length + " ratings" : "rating"}</span></div>
         </div>
+        ${waitBadge(v)}
         ${v.note ? `<div class="note">📢 ${esc(v.note)}</div>` : ""}
         <div class="muted small top-items">${top || "Menu not listed yet"}</div>
         <div class="vcard-foot">
@@ -484,6 +497,7 @@
         </div>
       </section>
 
+      <section id="recs" aria-label="Suggestions"></section>
       <section id="directory" class="toolbar">
         <input id="search" type="search" placeholder="Search a shop or item — try “dosa”, “xerox”, “graph book”" value="${esc(ui.q)}" autocomplete="off">
         <div class="chips">${cats.map((c) => `<button class="chip ${ui.cat === c ? "on" : ""}" data-cat="${esc(c)}">${esc(c)}</button>`).join("")}</div>
@@ -504,6 +518,7 @@
     search.addEventListener("input", (e) => { ui.q = e.target.value; renderGrid(); });
     document.getElementById("openOnly").addEventListener("change", (e) => { ui.openOnly = e.target.checked; renderGrid(); });
     document.getElementById("sort").addEventListener("change", (e) => { ui.sort = e.target.value; renderGrid(); });
+    if (window.Analytics) window.Analytics.renderRecs(document.getElementById("recs"), () => { const b = document.querySelector(".cartbtn"); const n = S.cartCount(); if (b) { b.classList.toggle("has", n > 0); b.querySelector("span").textContent = n || ""; } toast("Added to cart"); });
   }
 
   /* ---------- VENDOR detail ---------- */
@@ -535,6 +550,7 @@
           <div><b>${r ? r.toFixed(1) + "★" : "—"}</b><span>${v.ratings.length} ratings</span></div>
         </div>
       </section>
+      ${window.Analytics ? window.Analytics.waitDetail(v.id) : ""}
       ${v.note ? `<div class="note big">📢 ${esc(v.note)}</div>` : ""}
       ${!canOrder ? `<div class="alert">This shop is closed right now. ${esc(h.text)}. You can browse the menu, but ordering is paused.</div>` : ""}
 
@@ -1094,7 +1110,7 @@
     page("dashboard", `
       <div class="dash-head">
         <div><p class="eyebrow">Vendor dashboard</p><h1>${v.emoji} ${esc(v.name)}</h1></div>
-        <button class="btn" data-act="logout">Log out</button>
+        <div class="inline"><a class="btn" href="#/insights/${v.id}">📊 Analytics</a><button class="btn" data-act="logout">Log out</button></div>
       </div>
 
       <section class="card">
@@ -1366,6 +1382,15 @@
       case "order": return orderPage(b);
       case "dashboard": return b === "new" ? registerShop() : b ? dashboard(b) : vendorSessionId() && S.vendor(vendorSessionId()) ? (location.hash = "#/dashboard/" + vendorSessionId()) : dashLogin();
       case "about": return about();
+      case "insights": {
+        const v = S.vendor(b);
+        if (!v || vendorSessionId() !== b) return dashLogin();
+        page("dashboard", `<div id="insights"></div>`);
+        return window.Analytics.insightsPage(document.getElementById("insights"), v);
+      }
+      case "research":
+        page("", `<div id="research"></div>`);
+        return window.Analytics.researchPage(document.getElementById("research"));
       case "login": return loginPage();
       case "blocked": return Auth.blocked ? blockedPage() : loginPage();
       case "account": return accountPage();
@@ -1409,6 +1434,7 @@
     if (!changed) return;
     const active = document.activeElement;
     const typing = active && /INPUT|TEXTAREA|SELECT/.test(active.tagName) && active.type !== "checkbox";
+    if (document.getElementById("insights") || document.getElementById("research")) return; // analytics pages refresh on demand
     if (!typing) { keepScroll = true; route(); } else if (document.getElementById("grid")) renderGrid();
   }
   // every 5 s while the page is visible: shop status, new orders, order progress
@@ -1426,6 +1452,10 @@
 
   /* boot: restore the student's Gmail session first, then draw the page */
   S.load();
+  if (window.Analytics) {
+    window.Analytics.onWaits(() => { if (document.getElementById("grid")) renderGrid(); });
+    window.Analytics.refreshWaits();
+  }
   let blockShown = false;
   Auth.onChange(() => {
     lastMine = statusSnapshot();

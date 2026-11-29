@@ -34,6 +34,7 @@ async function connect() {
   for (const [k, name] of Object.entries({
     students: "students", blockedEmails: "blocked_emails", loginCodes: "login_codes", sessions: "sessions",
     vendors: "vendors", vendorApplications: "vendor_applications", orders: "orders", printFiles: "print_files", noShows: "no_shows", feedback: "feedback", counters: "counters", loginEvents: "login_events", rateLimits: "mobile_rate_limits",
+    stockEvents: "stock_events", modelArtifacts: "model_artifacts", predictions: "predictions", evaluations: "model_evaluations", auditLog: "audit_log",
   })) col[k] = db.collection(name);
 
   await col.students.createIndex({ email: 1 }, { unique: true });
@@ -48,6 +49,15 @@ async function connect() {
   await col.loginEvents.createIndex({ ip: 1, createdAt: -1 });
   await col.loginEvents.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
   await col.feedback.createIndex({ vendorId: 1 });
+  // analytics
+  await col.orders.createIndex({ vendorId: 1, status: 1 });
+  await col.orders.createIndex({ "analytics.placedAt": 1 });
+  await col.stockEvents.createIndex({ shop: 1, at: 1 });
+  await col.predictions.createIndex({ orderId: 1, model: 1 });
+  await col.predictions.createIndex({ model: 1, at: -1 });
+  await col.modelArtifacts.createIndex({ model: 1, active: 1 });
+  await col.evaluations.createIndex({ at: -1 });
+  await col.auditLog.createIndex({ at: -1 });
   await col.feedback.createIndex({ studentId: 1 });
   // MongoDB deletes expired codes and sessions by itself
   await col.loginCodes.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });

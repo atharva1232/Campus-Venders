@@ -6,7 +6,10 @@
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "dev": "node index.js"
+    "dev": "node index.js",
+    "test": "node --test test/*.test.js",
+    "test:e2e-server": "node test/e2e-server.js",
+    "analytics:benchmark": "node scripts/benchmark-synthetic.js"
   },
   "engines": {
     "node": ">=20"
