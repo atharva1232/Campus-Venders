@@ -23,12 +23,15 @@ const DAY = 864e5;
 
 function mount(app, ctx) {
   const { C, hooks, loadStudent, needStudent, needVendor, fail, wrap, canonicalGmail, ADMIN_EMAIL } = ctx;
+  // Local demo only: include records flagged synthetic. Refused in production.
+  const DEMO = !ctx.PRODUCTION && process.env.ANALYTICS_DEMO_SYNTHETIC === "1";
+  if (DEMO) console.warn("analytics: DEMO MODE — synthetic records are included. Never use this for real results.");
   const state = { rows: null, rowsAt: 0, waits: null, waitsAt: 0, evaluation: null, live: {}, running: null };
 
   /* ---------- data access ---------- */
   async function rows() {
     if (state.rows && Date.now() - state.rowsAt < 30000) return state.rows;
-    const docs = await C.orders.find({ synthetic: { $ne: true } }, {   // synthetic records never enter production analytics
+    const docs = await C.orders.find(DEMO ? {} : { synthetic: { $ne: true } }, {   // synthetic records never enter production analytics
       projection: { vendorId: 1, studentId: 1, status: 1, createdAt: 1, analytics: 1, "data.type": 1, "data.items": 1, "data.total": 1, "data.subtotal": 1, "data.createdAt": 1, "data.print": 1, "data.student.id": 1, "data.student.trust.score": 1, "data.vendorId": 1 },
     }).toArray();
     state.rows = docs.map((d) => normalizeOrder(d, SALT));
@@ -197,7 +200,7 @@ function mount(app, ctx) {
       forecast: D.forecastShop(all, shop, { useXgb, stockEvents: stock }),
       customers: R.shopTrends(all, v._id, { model: state.live.repeat ? state.live.repeat.model : null }),
       trust: { resolvedOrders: trustRows.length, exploratory: trustRows.length < T.EXPLORATORY, bands: T.bandTable(trustRows), note: "Advisory and observational. Never used to block, rank or price customers." },
-      models: modelStatus(evaln),
+      models: modelStatus(evaln), demoSynthetic: DEMO,
     });
   }));
 
@@ -219,7 +222,7 @@ function mount(app, ctx) {
     const evaln = await latestEvaluation();
     const preds = await C.predictions.aggregate([{ $match: { error: { $ne: null } } }, { $group: { _id: { model: "$model", version: "$version" }, n: { $sum: 1 }, mae: { $avg: { $abs: "$error" } }, bias: { $avg: "$error" } } }]).toArray();
     res.set("Cache-Control", "no-store");
-    res.json({ evaluation: evaln, running: !!state.running, models: modelStatus(evaln), liveLoggedPredictions: preds.map((p) => ({ ...p._id, n: p.n, mae: M.round(p.mae), meanSignedError: M.round(p.bias) })), syntheticDataInProduction: false });
+    res.json({ evaluation: evaln, running: !!state.running, models: modelStatus(evaln), liveLoggedPredictions: preds.map((p) => ({ ...p._id, n: p.n, mae: M.round(p.mae), meanSignedError: M.round(p.bias) })), syntheticDataInProduction: false, demoSynthetic: DEMO });
   }));
 
   app.post("/api/research/retrain", wrap(async (req, res) => {

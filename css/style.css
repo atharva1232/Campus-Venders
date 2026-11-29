@@ -407,3 +407,4 @@ input:focus, select:focus, .btn:focus-visible, .chip:focus-visible { outline: 3p
 .confusion { display: grid; grid-template-columns: 90px 1fr 1fr; gap: 4px; max-width: 360px; text-align: center; margin: 10px 0; }
 .confusion b { background: var(--paper); border-radius: 8px; padding: 10px; font: 700 1.2rem var(--display); }
 @media (max-width: 640px) { .tbl { font-size: .8rem; } .tbl th, .tbl td { padding: 6px; } }
+.demo-banner { margin: 8px 0 14px; }

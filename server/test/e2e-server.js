@@ -14,5 +14,22 @@ DB.connect = async () => {
 };
 DB.transaction = (fn) => fn(undefined);
 DB.ping = async () => true;
+
+/* Local demo: ANALYTICS_DEMO_SYNTHETIC=1 also seeds menus and labelled synthetic orders. */
+if (process.env.ANALYTICS_DEMO_SYNTHETIC === "1") {
+  const { generate } = require("./synthetic");
+  const origConnect = DB.connect;
+  DB.connect = async () => {
+    await origConnect();
+    const ids = (await DB.col.vendors.find({}).toArray()).slice(0, 3).map((v) => v._id);
+    const { shops, orders } = generate({ days: 120, students: 60, end: Date.now() - 3600e3 });
+    const map = Object.fromEntries(shops.map((s, i) => [s.id, ids[i]]));
+    for (const s of shops) await DB.col.vendors.updateOne({ _id: map[s.id] }, { $set: { "data.menu": s.menu, "data.avgServe": s.avgServe, "data.queue": s.queue, "data.status": s.status === "busy" ? "busy" : "open", ...(s.print ? { "data.print": { ...s.print, doubleSidedDiscount: 0.2, binding: 30 } } : {}) } });
+    for (const o of orders) await DB.col.orders.insertOne({ ...o, vendorId: map[o.vendorId], data: { ...o.data, vendorId: map[o.vendorId] } });
+    console.log(`demo: ${orders.length} SYNTHETIC orders seeded for shops ${ids.join(", ")}`);
+    return DB.col;
+  };
+}
+
 const { app } = require("../index.js");
 DB.connect().then(() => app.listen(Number(process.env.PORT) || 10066, "127.0.0.1", () => console.log("e2e server on", process.env.PORT)));

@@ -96,6 +96,14 @@ The mobile API routes (`/api/mobile/*`) and every existing route keep their requ
   python3 test/e2e_browser.py http://127.0.0.1:10066
   ```
 
+## Local demo (clearly labelled synthetic data)
+```bash
+cd server
+PORT=10077 ADMIN_EMAIL=boss@gmail.com ANALYTICS_DEMO_SYNTHETIC=1 ANALYTICS_START_DELAY_MS=2000 node test/e2e-server.js
+# open http://127.0.0.1:10077 · shop login: first shop, pincode 560059, phone 9876500011
+```
+Demo mode seeds 3 shops with menus and about 1,500 synthetic orders into an in-memory stand-in database. The analytics pages show a red "Demo data" banner. The flag is ignored when `NODE_ENV=production` or on Render, so synthetic data can never reach real results.
+
 ## Ethics
 - The trust score is deterministic and advisory, not AI.
 - No prediction blocks a student, changes a price or ranks customers.

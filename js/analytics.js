@@ -133,6 +133,7 @@
     el.innerHTML = `
       <a href="#/dashboard/${esc(vendor.id)}" class="back">← Dashboard</a>
       <div class="dash-head"><div><p class="eyebrow">Shop analytics</p><h1>${vendor.emoji} ${esc(vendor.name)}</h1></div></div>
+      ${d.demoSynthetic ? `<div class="alert demo-banner"><b>Demo data:</b> these figures come from synthetic test orders on a local demo server. They are not real Campus Vendors results.</div>` : ""}
       <form class="card filters" id="ifilter">
         <label>From<input type="date" name="from" value="${esc(d.range.from)}"></label>
         <label>To<input type="date" name="to" value="${esc(d.range.to)}"></label>
@@ -192,8 +193,8 @@
     const d = await S.api("GET", "/api/research/summary");
     if (d.error) { el.innerHTML = `<p class="eyebrow">Research analytics</p><h1>Model evaluation</h1>${errorBox(d.status === 403 ? "This page is only for the Campus Vendors administrator. Sign in with the administrator Gmail account." : d.error)}`; return; }
     const e = d.evaluation;
-    const head = `<p class="eyebrow">Research analytics</p><h1>Model evaluation</h1>
-      <div class="card research-actions"><div>${e ? `Last evaluated ${new Date(e.at).toLocaleString("en-IN")} (${fmt(e.durationMs / 1000, 1)} s). Production data only: synthetic records are excluded.` : "No evaluation has run yet."}</div>
+    const head = `<p class="eyebrow">Research analytics</p><h1>Model evaluation</h1>${d.demoSynthetic ? `<div class="alert demo-banner"><b>Demo data:</b> these figures come from synthetic test orders on a local demo server. They are not real Campus Vendors results.</div>` : ""}
+      <div class="card research-actions"><div>${e ? `Last evaluated ${new Date(e.at).toLocaleString("en-IN")} (${fmt(e.durationMs / 1000, 1)} s). ${d.demoSynthetic ? "Demo mode: synthetic records included." : "Production data only: synthetic records are excluded."}` : "No evaluation has run yet."}</div>
       <div class="inline"><button class="btn primary" data-research="retrain">${d.running ? "Running…" : "Re-run evaluation"}</button><button class="btn" data-research="csv">Export CSV</button><button class="btn" data-research="json">Export JSON</button></div></div>`;
     if (!e) { el.innerHTML = head; bindResearch(el); return; }
     const a = e.audit, q = e.queue, dm = e.demand, t = e.trust, r = e.repeat, rc = e.recommendation;
