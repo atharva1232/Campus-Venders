@@ -53,7 +53,7 @@ The analysis does not require names, phone numbers, email addresses, or device a
 
 Queue wait & Baseline: median time per queue position, up to 40 recent ready orders. Candidate: shallow gradient boosted regression using queue count, local hour, weekday, and item quantity. Requires 12 eligible training orders. Compare MAE and RMSE on the same chronological holdout orders. \\ \hline
 
-Demand & Seven day forecast. Baseline: same weekday mean. Candidates: seven day moving average and XGBoost style second order regression using 1, 7, 14, and 21 day lags plus weekday. Requires 70 observed calendar days for the boosted forecast. Compare MAE on matched chronological holdout dates; also report RMSE. \\ \hline
+Demand & Seven day forecast. Baseline: same weekday mean. Candidates: seven day moving average and XGBoost style second order regression using 1, 7, 14, and 21 day lags plus weekday. Requires 70 observed calendar days for the boosted candidate. Compare MAE on matched chronological holdout dates; report boosted RMSE and select the lower MAE method per item for the live estimate. \\ \hline
 
 Trust score & Baselines: Pearson correlation and collection rates in four score bands. Candidate: Logistic Regression using score at order placement. Chronological 80/20 holdout reports AUC and Brier score. Fewer than 40 resolved orders is exploratory; rejection is a vendor influenced outcome. \\ \hline
 
@@ -65,7 +65,7 @@ Item suggestions & Hybrid frequency, popularity, and recency ranking is augmente
 
 \end{table}
 
-\section{System Architecture And Event Flow}
+\subsection{System Architecture And Event Flow}
 
 Campus Vendors uses a mobile client and an Express server connected to MongoDB. The client presents separate student and merchant workflows. Students browse approved shops, check item availability, place food or print orders, and follow order status. A merchant first submits shop information for review. After approval, the merchant can update shop details, menus, stock, queue count, and order status. The server exposes API routes for these actions and returns shop and order information to the app.\par
 
@@ -165,7 +165,7 @@ Let y$_t$ be the number of units of an item sold on date t. For a target date d,
 
 The server evaluates forecasts with a walk forward procedure over the most recent fifty six calendar days. A target day is predicted only after at least two earlier matching weekdays are available. Mean absolute error is MAE = mean(|y $-$ $\hat{y}$|), measured in units. Mean absolute percentage error is MAPE = mean(|y $-$ $\hat{y}$| / y) $\times$ 100. MAPE is calculated only for days with nonzero actual sales because percentage error is undefined when actual sales are zero. The app reports the full sample count and the nonzero sample count used for MAPE.\par
 
-The application adds a seven day moving average and an XGBoost style second order tree booster. The booster uses item sales at lags of one, seven, fourteen, and twenty one days, together with weekday. It trains a separate model for each menu item and requires at least seventy observed calendar days. Candidate and same weekday baseline MAE are calculated on matched chronological holdout dates; RMSE is also reported for the boosted model. The seven day forecast uses the booster when history permits and otherwise falls back to the moving average. This custom JavaScript implementation follows regularized second order tree boosting principles; it is not the official XGBoost package. Recent retail research compares forecasting methods and evaluation metrics, including transformer forecasts against seasonal baselines [4], [5].\par
+The application adds a seven day moving average and an XGBoost style second order tree booster. The booster uses item sales at lags of one, seven, fourteen, and twenty one days, together with weekday. It trains a separate model for each menu item and requires at least seventy observed calendar days. Candidate and same weekday baseline MAE are calculated on matched chronological holdout dates; RMSE is also reported for the boosted model. For each item, the live forecast selects the booster only when its chronological holdout MAE is no higher than the seven day moving average; otherwise it selects the moving average. When holdout predictions are unavailable, the moving average is used. This custom JavaScript implementation follows regularized second order tree boosting principles; it is not the official XGBoost package. Recent retail research compares forecasting methods and evaluation metrics, including transformer forecasts against seasonal baselines [4], [5].\par
 
 \begin{table}[t]
 
@@ -263,7 +263,7 @@ Total & 50 & 100.0\% \\ \hline
 
 Example data is shown only to illustrate metric calculations. It does not describe Campus Vendors users.\par
 
-\section{Understanding Example Data}
+\subsection{Understanding Example Data}
 
 In the waiting time example, an MAE of four minutes means predictions differed from actual ready times by four minutes on average across the three orders. It does not mean every prediction was four minutes away. In the sales example, MAPE includes percentage errors only for days with sales, so the zero sales day is reported separately. In the repurchase example, precision shows what proportion of predicted returners did return. Recall shows what proportion of actual returners were identified by the rule.\par
 
@@ -287,7 +287,7 @@ Before making an accuracy claim, report the observation period, eligible record 
 
 No measured accuracy numbers are presented in this paper. A synthetic software validation confirmed that model outputs and sparse history fallbacks execute, but those generated records do not estimate performance on campus transactions and are not included as research results. The deployed service exposes public shop data but restricts merchant order analytics; the real transaction data could not be audited in this validation run. Queue evaluation requires queue snapshots and explicit ready timestamps. Demand evaluation requires sufficient daily history. The application marks limited data and uses its configured fallback where required.\par
 
-\section{Research Questions And Measurement Plan}
+\subsection{Research Questions And Measurement Plan}
 
 The evaluation is organized around five questions. First, how close are queue estimates to observed ready times when only earlier orders are available? Second, how accurately does the same weekday baseline estimate item demand over the next seven days? Third, how is the trust score associated with collection outcomes, and how do those outcomes vary across score bands? Fourth, does the frequency and recency rule identify customers who return within thirty days more effectively than the majority class baseline? Fifth, how often do the top three popularity suggestions overlap with items in a customer's held out order? These questions distinguish predictive performance from descriptive association.\par
 
@@ -339,7 +339,7 @@ The models rely on transaction data collected for ordering, not on a controlled 
 
 The trust score can affect how a vendor views a student, so its presentation should be transparent and open to review. The correlation panel is for understanding the score, not for justifying automatic access restrictions. Customer predictions should be used for aggregate planning and optional recommendations, not to change prices or eligibility. Reports should not publish identifiable order histories. Any evaluation that includes human participants should follow the institution's project and research approval requirements. Recent surveys of recommender fairness likewise emphasize that fairness needs context specific definitions and explicit evaluation [20], [21].\par
 
-\section{Operational Monitoring And Model Use}
+\subsection{Operational Monitoring And Model Use}
 
 Before using analytics for routine planning, the team should check whether the input events are complete. Missing queue snapshots reduce the number of eligible queue examples. Missing or late status transitions affect ready time and completion labels. Menu identifiers that change over time can split the history for one item. A shop that pauses operation may have long gaps that should not be interpreted as zero demand without checking whether it was open. These checks should be recorded with the reporting period.\par
 
@@ -383,7 +383,7 @@ Recommendation & Fewer than 20 evaluated students & Exploratory ranking result \
 
 These thresholds label the amount of history. They are not guarantees of prediction quality.\par
 
-\section{Validity, Data Quality, And Robustness}
+\subsection{Validity, Data Quality, And Robustness}
 
 The reported metrics depend on how the application records orders. A ready time may be missing when a merchant updates an order late. A queue count may be entered before or after new orders arrive. Item names can change while an item identifier remains stable, or a new identifier can be created for the same product. Each case changes which records qualify for analysis. Before calculating results, a data audit should count missing timestamps, missing queue snapshots, duplicate order identifiers, and unresolved order statuses.\par
 
@@ -429,7 +429,7 @@ Changing menus or shop schedules & Demand history may split or include closed da
 
 This table proposes validation checks. It does not describe results already measured in the project.\par
 
-\section{Proposed Campus Field Study}
+\subsection{Proposed Campus Field Study}
 
 The field study should begin with a data readiness period rather than immediately comparing algorithms. Participating shops would record order placement and status changes consistently for a defined observation window. The research team would document shop opening hours, menu identifier changes, queue updates, and periods when the shop was unavailable. This period establishes whether the database contains enough complete examples to evaluate each question. A study protocol should specify the start date, end date, eligibility rules, and handling of missing events before the results are examined.\par
 
@@ -474,6 +474,150 @@ Operational review & Merchant feedback and customer experience & Interpretabilit
 \end{table}
 
 This sequence is a proposed evaluation plan and does not imply that these study stages have already been completed.\par
+
+\subsection{Quantitative Metrics and Worked Examples}
+This section states the numerical measures used by the five analytics features and gives reproducible arithmetic examples. Values in Tables X through XVI are constructed solely to explain calculations. They are not observations from Campus Vendors and must not be presented as measured model performance. A real evaluation must replace them with counts and predictions from an approved transaction dataset.\par
+For n predictions, let $y_i$ be the observed value and $\hat{y}_i$ the predicted value. Mean absolute error is $\mathrm{MAE}=n^{-1} \sum_i |y_i-\hat{y}_i|$. Root mean square error is $\mathrm{RMSE}=\sqrt{n^{-1} \sum_i (y_i-\hat{y}_i)^2}$. MAE is expressed in the outcome unit. RMSE gives larger errors more influence. Signed mean error should accompany them to reveal a consistent overestimate or underestimate.\par
+Mean absolute percentage error (MAPE) is calculated only when the observed demand $y_i$ is greater than zero. A zero sales date remains in MAE and RMSE but is excluded from the MAPE denominator. Reports therefore state both the item day sample count and the nonzero count. Candidates must be compared on identical item dates; unavailable predictions are counted as missing, not silently removed.\par
+\begin{table}[t]
+\caption{Metric Definitions and Reporting Units}
+\centering\footnotesize
+\begin{tabularx}{\columnwidth}{|p{0.7in}|X|X|}\hline
+\textbf{Question} & \textbf{Metric and formula} & \textbf{Unit and interpretation} \\\hline
+Queue time & MAE = $\sum|y_i-\hat{y}_i|/n$; RMSE = $\sqrt{\sum(y_i-\hat{y}_i)^2/n}$ & Minutes; lower is better. Report signed error and eligible count. \\\hline
+Item demand & MAE and RMSE as above; MAPE = $100\,mean(|y_i-\hat{y}_i|/y_i)$ for $y_i>0$ & Units per item day and percent. Report nonzero denominator. \\\hline
+Trust association & Pearson $r = cov(score,outcome)/(SD_{score} SD_{outcome})$ & From $-1$ to $1$. Descriptive association only. \\\hline
+Trust classifier & AUC counts positive negative ranking pairs; Brier = $mean((p_i-y_i)^2)$ & AUC and Brier range from 0 to 1. Lower Brier is better. \\\hline
+Repeat purchase & Precision = $TP/(TP+FP)$; recall = $TP/(TP+FN)$; F1 = $2PR/(P+R)$ & Rates from 0 to 1. Compare matched baselines. \\\hline
+Recommendation & Precision@3 = hits/3; Recall@3 = hits/relevant items & Rates from 0 to 1. Report eligible users and coverage. \\\hline
+\end{tabularx}
+\end{table}
+A binary classifier uses a stated threshold of 0.5 for descriptive precision, recall, and F1, while AUC evaluates ranking across thresholds. AUC is undefined when a holdout contains only one outcome class. Brier measures probability error rather than ranking quality. For trust analysis, a predicted probability is an association with an observed label and is not proof that a customer caused the outcome.\par
+\subsection{Illustrative Queue Time Calculation}
+Table XI uses six hypothetical orders. It shows absolute and squared errors for every prediction. The values were chosen to make the arithmetic auditable and do not represent records in the app database.\par
+\begin{table}[t]
+\caption{Illustrative Queue Predictions}
+\centering\footnotesize
+\begin{tabularx}{\columnwidth}{|c|X|X|c|c|}\hline
+Order & Observed minutes & Predicted minutes & Absolute error & Squared error \\\hline
+Q1 & 8 & 10 & 2 & 4 \\\hline Q2 & 11 & 9 & 2 & 4 \\\hline Q3 & 14 & 13 & 1 & 1 \\\hline Q4 & 10 & 13 & 3 & 9 \\\hline Q5 & 17 & 15 & 2 & 4 \\\hline Q6 & 12 & 10 & 2 & 4 \\\hline Total & 72 & 70 & 12 & 26 \\\hline
+\end{tabularx}
+\end{table}
+For Table XI, MAE = 12/6 = 2.00 minutes and RMSE = $\sqrt{26/6}=2.08$ minutes. Signed mean error is $-0.33$ minutes, indicating a small average underestimate. A real report should also show median absolute error and, if selected in advance, the fraction of predictions within five minutes.\par
+\subsection{Illustrative Demand Model Comparison}
+Table XII shows three methods on identical hypothetical dates. The boosted candidate has the smallest error in this constructed example. The implementation selects the booster for an item only when its time ordered holdout MAE is no higher than that of the seven day average. It selects the average when the candidate loses or the holdout is unavailable. The example is not evidence that the booster is generally superior.\par
+\begin{table}[t]
+\caption{Illustrative Seven Date Sales Errors}
+\centering\footnotesize
+\begin{tabularx}{\columnwidth}{|c|c|c|c|c|}\hline
+Date & Observed & Same weekday & Seven day average & Boosted \\\hline
+D1 & 10 & 9 & 9 & 11 \\\hline D2 & 8 & 8 & 10 & 9 \\\hline D3 & 12 & 11 & 10 & 11 \\\hline D4 & 5 & 7 & 8 & 6 \\\hline D5 & 15 & 12 & 12 & 13 \\\hline D6 & 9 & 10 & 10 & 8 \\\hline D7 & 11 & 10 & 9 & 12 \\\hline
+MAE & & 1.29 & 2.00 & 1.14 \\\hline RMSE & & 1.56 & 2.14 & 1.20 \\\hline
+\end{tabularx}
+\end{table}
+For the boosted example, absolute errors total 8, so MAE = 8/7 = 1.14 units. RMSE = $\sqrt{10/7}=1.20$ units. MAPE = $100(0.10+0.125+0.083+0.20+0.133+0.111+0.091)/7=12.1$ percent. All example values are nonzero. A zero sales date would remain in MAE and RMSE but not MAPE, with the smaller denominator stated.\par
+\subsection{Illustrative Classification and Ranking Scores}
+Table XIII gives a hypothetical collection classifier at threshold 0.5. False positives and false negatives have different consequences and must be counted separately.\par
+\begin{table}[t]
+\caption{Illustrative Collection Confusion Matrix}
+\centering\footnotesize
+\begin{tabularx}{\columnwidth}{|X|c|c|c|}\hline
+Observed outcome & Predicted collected & Predicted not collected & Total \\\hline
+Collected & 8 true positives & 3 false negatives & 11 \\\hline
+Not collected & 2 false positives & 7 true negatives & 9 \\\hline
+Total & 10 & 10 & 20 \\\hline
+\end{tabularx}
+\end{table}
+The hypothetical precision is 8/10 = 0.800, recall is 8/11 = 0.727, F1 is 0.762, accuracy is 15/20 = 0.750, and specificity is 7/9 = 0.778. These are arithmetic examples only. Accuracy may hide errors when outcomes are imbalanced, so the study reports class specific rates beside a simple baseline.\par
+A four row probability example with labels $(1,1,0,0)$ and probabilities $(0.80,0.60,0.40,0.20)$ gives Brier = $((.80-1)^2+(.60-1)^2+(.40-0)^2+(.20-0)^2)/4=0.10$ and AUC = 1.00. This perfect ranking is an illustration from four selected rows, not a result for the application.\par
+For a held out basket containing dosa, idli, and rice, suppose the top three recommendations are sandwich, dosa, and idli. There are two hits. Precision@3 = 2/3 = 0.667 and Recall@3 = 2/3 = 0.667. Real offline results must use only transactions before the held out basket and must report the number of students for whom three candidates were available.\par
+\subsection{Data Eligibility and Validation Gates}
+Before fitting, the audit should verify event order, field completeness, duplicate handling, and cohort membership. Order identifiers should be unique. Placement must precede ready time for a queue target. Food demand uses collected food orders, excluding printing, cancellation, rejection, and missed pickup. A missing event is not zero. Without a queue snapshot, an order is not an eligible queue sample.\par
+The queue implementation filters to positive ready durations no longer than 240 minutes and uses the saved queue count and item quantity as features. Its simple baseline uses up to forty recent ready observations. Gradient boosting requires twelve eligible examples and evaluates in time order. These are implementation settings, not guarantees of prediction quality.\par
+Demand is grouped by India local date. Calendar dates between the first and last completed orders remain present even when an item sold zero units. The XGBoost style candidate requires seventy observed days to construct lag features at one, seven, fourteen, and twenty one days. The live per item estimate selects it only when holdout MAE is no higher than the seven day average.\par
+\begin{table}[t]
+\caption{Implemented History Gates and Fallbacks}
+\centering\footnotesize
+\begin{tabularx}{\columnwidth}{|p{0.83in}|p{1.08in}|X|}\hline
+Model & Minimum condition & Fallback or interpretation \\\hline
+Queue baseline & 3 earlier samples; up to 40 service samples & Configured service time if history is absent \\\hline
+Queue boosted & 12 ready time examples; up to 180 earlier rows & Median baseline remains available \\\hline
+Same weekday demand & 2 earlier matching weekdays & No claim when history is absent \\\hline
+Boosted demand & 70 observed days and at least 49 lag rows & Moving average if insufficient or holdout MAE is higher \\\hline
+Trust regression & 40 resolved orders for interpretation & Mark exploratory and show counts \\\hline
+RFM return & 40 training and 10 holdout examples & Frequency and recency rule \\\hline
+Collaborative recommendation & 2 collected food orders per student; 20 students for a non exploratory summary & Popularity for cold start; flag sparse history \\\hline
+\end{tabularx}
+\end{table}
+A nominal sample count can still mislead if one shop dominates, status changes are late, or a shop was closed. Eligible observations should be reported by shop and week. Exclusions should be counted by reason. A pooled result should not conceal the experience of a low volume merchant or students who receive no personalized items.\par
+\subsection{Uncertainty and Cohort Effects}
+Point estimates vary with the sample. A proposed field study can attach 95 percent bootstrap intervals with 1,000 resamples, resampling shops for queue and demand and students for repeat purchase and recommendation. Trust outcomes should be resampled by student because one student can contribute several correlated orders. This interval procedure is proposed for future analysis and is not currently computed by the app.\par
+Comparisons must be paired. Queue candidates share the same eligible orders. Demand methods share the same item dates. Binary models share the same customers and cutoffs. Recommendation candidates share the same held out students. The number of unmatched predictions is reported separately; difficult cases are never silently dropped to improve a score.\par
+Results should be stratified by shop and period when sample size permits. A pooled MAE can hide poor performance at a small shop. A recommendation precision can hide that new students receive no personalized candidates. A trust band with few orders must display its denominator. Thresholds of 30 resolved trust orders and 20 recommendation students mark exploratory outputs only; they do not guarantee stable estimates.\par
+\subsection{Reproducible Reporting and Interpretation}
+Each model report should state its observation period, timezone, source count, eligible count, exclusion reasons, code revision, model settings, split dates, metric denominator, baseline, and uncertainty method. Table XVI gives a format with made up counts for illustration. These example counts are not project records. A result is reproducible only when another analyst can identify the same records and reconstruct the prediction dates.\par
+The current app reports point metrics and sample counts. A future study can set a primary metric and practical difference before viewing results. Queue analysis can add the share within five minutes. Demand analysis can report underestimation rate. Repeat prediction can show calibration. Recommendation reporting can include coverage with Precision@3 and Recall@3. More complex methods should be retained only when they improve a relevant measure on matched data without reducing prediction coverage or interpretability.\par
+Negative and inconclusive results should be reported. If the booster loses to the moving average, retain the simpler forecast for that item. An AUC near 0.5 indicates little ranking signal. A trust association can reflect merchant decisions and prior behavior. Low recommendation recall should be reported alongside missed relevant items. Predictions are decision support: they must not automatically deny service, alter eligibility, or change customer prices.\par
+
+\subsection{Trust Score Formula and Example}
+The displayed trust score is a rule based profile, not a trained prediction. The server counts collected orders, cancellation warnings, and missed pickups. Its score is $S=\max(0,\min(100,80+\min(20,2C)-10A-15M))$, where $C$ is collected orders, $A$ is cancellation warnings, and $M$ is missed pickup warnings. The completion contribution is capped at twenty points, while the final score is bounded from zero to one hundred.\par
+Table XVII contains constructed profiles only. It does not describe any student. The score saved with an order is used by the trust association and Logistic Regression analysis. Since prior activity contributes to both the profile and later outcomes, this validation is observational and cannot show that a score causes a vendor to accept an order.\par
+\begin{table}[t]
+\caption{Illustrative Trust Score Calculations}
+\centering\footnotesize
+\begin{tabularx}{\columnwidth}{|c|c|c|c|X|c|}\hline
+Profile & Collected & Cancellations & Missed & Arithmetic & Score \\\hline
+A & 0 & 0 & 0 & $80+0-0-0$ & 80 \\\hline B & 5 & 0 & 0 & $80+10-0-0$ & 90 \\\hline C & 4 & 1 & 0 & $80+8-10-0$ & 78 \\\hline D & 15 & 2 & 2 & $80+20-20-30$ & 50 \\\hline E & 0 & 2 & 4 & $80+0-20-60$ & 0 \\\hline
+\end{tabularx}
+\end{table}
+\subsection{Supplementary Service Metrics}
+Prediction error describes only one part of service quality. A field study can also measure event completeness and whether estimates are useful in the ordering workflow. The metrics in Table XVIII are proposed for research reporting; they are not all computed by the current dashboard. Definitions should be fixed before analysis, and every rate should include its count.\par
+\begin{table}[t]
+\caption{Proposed Operational Metrics}
+\centering\footnotesize
+\begin{tabularx}{\columnwidth}{|p{0.84in}|X|X|}\hline
+Metric & Formula & Use and limitation \\\hline
+Queue coverage & Eligible ready samples / placed food orders & Share of order activity supporting queue learning \\\hline
+Within five minutes & Count($|actual-predicted|\leq5$) / eligible queue predictions & Proposed tolerance rate, complements MAE \\\hline
+Queue underestimation & Count(predicted $<$ actual) / eligible predictions & Share of estimates that may send a student too early \\\hline
+Demand bias & Mean(predicted units $-$ observed units) & Positive values overforecast; negative values underforecast \\\hline
+Repeat F1 change & RFM F1 $-$ matched rule F1 & Difference can be negative \\\hline
+Recommendation coverage & Students with a suggestion / eligible students & Reveals users with no personalized result \\\hline
+Order completion rate & Collected / resolved orders & Report by shop and type; not causal evidence \\\hline
+\end{tabularx}
+\end{table}
+Queue coverage should state its denominator because missing ready timestamps may be concentrated at busy times. Underestimation may cause premature pickup visits. Demand bias distinguishes overpreparation from shortage risk, although the app does not observe unfulfilled demand when an item is unavailable.\par
+\subsection{Sensitivity Analysis}
+A study can test whether conclusions depend on implementation settings. Change one choice at a time or use a planned factorial design, preserve chronological cutoffs, and report all tried configurations. Selecting a model after inspecting the final holdout would overstate performance; reserve that holdout until the choices are fixed.\par
+\begin{table}[t]
+\caption{Proposed Sensitivity Settings}
+\centering\footnotesize
+\begin{tabularx}{\columnwidth}{|p{0.68in}|X|X|X|}\hline
+Model & Current setting & Proposed alternatives & Comparison \\\hline
+Queue baseline & 40 recent samples & 20 and 60 & MAE, RMSE, within five minutes \\\hline
+Queue booster & Depth 2, 28 rounds, rate 0.08 & Depth 1 or 3; 14 or 42 rounds; rate 0.04 or 0.12 & Paired time ordered errors \\\hline
+Demand average & Seven days & Three and fourteen days & Matched date MAE and RMSE \\\hline
+Demand lags & 1, 7, 14, 21 days & Remove one lag at a time & Same dates and missing count \\\hline
+Repeat purchase & 30 day horizon & 14 and 60 days & Precision, recall, F1, AUC, calibration \\\hline
+Recommendation & Top 3 & Top 5 and top 10 & Precision, recall, coverage at K \\\hline
+\end{tabularx}
+\end{table}
+The current application uses fixed configurations rather than tuning against a final test set. The alternatives are a research plan, not current app options. If tuning is performed, use an inner time ordered validation period and preserve a later test period. Report the selected configuration, the number of alternatives considered, and final holdout scores to reduce selective reporting.\par
+\subsection{Prospective Study Calendar}
+An observation window shorter than seventy days cannot satisfy the boosted demand gate. Repeat customer prediction also requires a complete thirty day outcome period after each cutoff. The following schedule is a planning example, not completed work, and should be adjusted to merchant participation and institutional review.\par
+\begin{table}[t]
+\caption{Illustrative Research Timeline}
+\centering\footnotesize
+\begin{tabularx}{\columnwidth}{|p{0.9in}|c|X|}\hline
+Stage & Duration & Main data or output \\\hline
+Event readiness audit & 14 days & Check status transitions, queue snapshots, item identifiers, and timezone \\\hline
+Order observation & 84 days & Twelve weeks; exceeds the 70 day demand gate if records are complete \\\hline
+Outcome maturation & 30 days & Allow return labels to mature for the final repeat cutoff \\\hline
+Analysis and review & 14 days & Freeze code, compute matched metrics, inspect uncertainty and subgroup counts \\\hline
+Total example duration & 142 days & Planning arithmetic only; no field study is claimed \\\hline
+\end{tabularx}
+\end{table}
+A calendar target does not guarantee adequate sample size. Monitor eligible orders per shop, resolved outcomes per score band, and students with two collected food orders. Before recruitment or deployment, calculate sample needs from the smallest meaningful change in the primary metric. Until then, report the implementation gates and make no claim about statistical power.\par
 
 \section{Conclusion}
 
