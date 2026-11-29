@@ -336,6 +336,11 @@ function demandAdvanced(orders, menu, now = Date.now()) {
       }
     }
     const gb = X.length >= 49 ? fitXgbStyle(X, y) : null;
+    const gbMae = predictions.length ? mean(predictions.map(row => Math.abs(row.y - row.p))) : null;
+    const movingMae = movingErrors.length ? mean(movingErrors) : null;
+    // Only expose the more complex forecast as the live estimate when its
+    // chronological holdout error is no worse than the matched moving average.
+    const useBoosted = !!gb && gbMae != null && (movingMae == null || gbMae <= movingMae);
     const future = daily.slice();
     let gbNext7 = 0, maNext7 = 0;
     for (let step = 0; step < 7; step += 1) {
@@ -343,20 +348,23 @@ function demandAdvanced(orders, menu, now = Date.now()) {
       const features = [prev(1), prev(7), prev(14), prev(21), new Date(lastObserved + (step + 1) * DAY).getUTCDay()];
       const p = gb ? Math.max(0, predictGradientBoosting(gb, features)) : null;
       const movingPrediction = mean(future.slice(-7)) || 0;
-      gbNext7 += p ?? movingPrediction;
+      gbNext7 += useBoosted ? p : movingPrediction;
       maNext7 += movingPrediction;
-      future.push(p ?? movingPrediction);
+      future.push(useBoosted ? p : movingPrediction);
     }
-    return { itemId: item.id, name: item.name, unitsNext7Days: +gbNext7.toFixed(1),
+    return { itemId: item.id, name: item.name, unitsNext7Days: +(useBoosted ? gbNext7 : maNext7).toFixed(1),
       movingAverageNext7Days: +maNext7.toFixed(1), trainingDays: dayCount,
       movingAverageMae: movingErrors.length ? +mean(movingErrors).toFixed(2) : null,
       movingAverageValidationSamples: movingErrors.length,
       sameWeekdayMae: weekdayErrors.length ? +mean(weekdayErrors).toFixed(2) : null,
       sameWeekdayValidationSamples: weekdayErrors.length,
+      selectedForecast: useBoosted ? 'xgboost-style lag model' : 'seven day moving average',
       gradientBoosting: { model: 'XGBoost style second order regression over 1, 7, 14, 21 day lags', trainingSamples: X.length,
         validationSamples: predictions.length, mae: predictions.length ? +mean(predictions.map(r => Math.abs(r.y - r.p))).toFixed(2) : null,
         rmse: predictions.length ? +Math.sqrt(mean(predictions.map(r => (r.y - r.p) ** 2))).toFixed(2) : null,
-        status: gb ? '80/20 chronological holdout' : 'insufficient history; moving average shown' } };
+        status: !gb ? 'insufficient history; moving average selected'
+          : useBoosted ? '80/20 chronological holdout; boosted forecast selected'
+            : 'holdout error did not beat the moving average; moving average selected' } };
   }).sort((a, b) => b.unitsNext7Days - a.unitsNext7Days);
   const gbRows = itemRows.map(row => row.gradientBoosting).filter(row => row.mae != null);
   const maRows = itemRows.filter(row => row.movingAverageMae != null);
@@ -364,8 +372,11 @@ function demandAdvanced(orders, menu, now = Date.now()) {
   const gbCount = gbRows.reduce((sum, row) => sum + row.validationSamples, 0);
   const maCount = maRows.reduce((sum, row) => sum + row.movingAverageValidationSamples, 0);
   const weekdayCount = weekdayRows.reduce((sum, row) => sum + row.sameWeekdayValidationSamples, 0);
+  const boostedSelected = itemRows.filter(row => row.selectedForecast === 'xgboost-style lag model').length;
+  const movingSelected = itemRows.length - boostedSelected;
   return { model: '7 day moving average and XGBoost style second order lag model',
-    status: dayCount < 70 ? 'limited history; boosted forecasts may be unavailable' : 'experimental; chronological holdout', items: itemRows,
+    status: dayCount < 70 ? 'limited history; moving average used where boosted validation is unavailable'
+      : `chronological holdout selection: boosted model for ${boostedSelected} items, moving average for ${movingSelected}`, items: itemRows,
     evaluation: { gradientBoostingMae: gbCount ? +(gbRows.reduce((sum, row) => sum + row.mae * row.validationSamples, 0) / gbCount).toFixed(2) : null,
       gradientBoostingRmse: gbCount ? +Math.sqrt(gbRows.reduce((sum, row) => sum + row.rmse ** 2 * row.validationSamples, 0) / gbCount).toFixed(2) : null,
       gradientBoostingSamples: gbCount,
