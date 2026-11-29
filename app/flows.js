@@ -8,7 +8,7 @@ import { Action, Badge, Choice, Empty, Field, Icon, Panel, Stepper, colors, styl
 function Page({ title, children }) {
   return (
     <ScrollView style={S.scroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={S.content}>
-      <Text accessibilityRole="header" style={S.pageTitle}>{title}</Text>
+      {title ? <Text accessibilityRole="header" style={S.pageTitle}>{title}</Text> : null}
       {children}
     </ScrollView>
   );
@@ -71,13 +71,13 @@ export function Orders({ signedIn, orders, goAccount, goExplore, money, cancel, 
 export function Account({
   me, signedIn, authView, pending, email, code, name, cls, phone, setEmail, setCode, setName, setCls, setPhone,
   codeSent, devCode, busy, error, toggleAuthView, editEmail, submit, resendCode, googleSignIn,
-  logout, openPrivacy, deleteAccount,
+  logout, openPrivacy, deleteAccount, hideTitle = false,
 }) {
   const needsProfile = !!pending || authView === 'signup';
   const title = signedIn ? 'Your account' : pending ? 'Finish your profile' : codeSent ? 'Check your inbox' : authView === 'signup' ? 'Create an account' : 'Sign in';
   const action = pending ? 'Save profile' : codeSent ? 'Verify code' : 'Email me a sign-in code';
   return (
-    <Page title={title}>
+    <Page title={hideTitle ? undefined : title}>
       {signedIn ? (
         <>
           <Panel title={me?.name || 'Student'} description={me?.email}>
@@ -159,8 +159,50 @@ const statusActions = {
   ready: [['collected', 'Mark collected'], ['no_show', 'Mark missed pickup']],
 };
 
+function ResearchAnalytics({ analytics }) {
+  if (!analytics) return null;
+  const queue = analytics.queueTime || {}, queueBase = queue.baseline || {}, queueModel = queue.advanced || {};
+  const demand = analytics.demand || {}, demandBase = demand.baseline || {}, demandModel = demand.advanced || {};
+  const trust = analytics.trustValidation || {}, trustBase = trust.baseline || {}, trustModel = trust.advanced || {};
+  const repeat = analytics.repeatCustomers || {}, repeatBase = repeat.baseline || {}, repeatModel = repeat.advanced || {};
+  const recs = analytics.recommendations || {};
+  const metric = (value, suffix = '') => value == null ? 'Not enough history' : `${value}${suffix}`;
+  return (
+    <Panel title="Research analytics" description={`Baseline and experimental models · ${analytics.dataWindowDays || 0} days of shop data` }>
+      <Text style={S.label}>Queue wait · Gradient Boosting Regression</Text>
+      <Text style={S.body}>Baseline estimate: {queueBase.minutes ?? '—'} min · advanced estimate: {queueModel.minutes == null ? 'Not enough history' : `${queueModel.minutes} min`}</Text>
+      <Text style={S.caption}>Baseline MAE: {metric(queueBase.maeMinutes, ' min')} · advanced MAE: {metric(queueModel.maeMinutes, ' min')}</Text>
+      <Text style={S.caption}>Advanced model MAE: {metric(queueModel.maeMinutes, ' min')} · RMSE: {metric(queueModel.rmseMinutes, ' min')} · {queueModel.validationSamples || 0} holdout predictions · {queueModel.status || 'Waiting for history'}</Text>
+      <Text style={S.caption}>{queueBase.activeAccepted || 0} accepted orders in progress · {queueBase.rejectedExcluded || 0} rejected orders excluded.</Text>
+
+      <Text style={[S.label, S.divider]}>Demand forecast · next 7 days</Text>
+      {(demandModel.items || []).slice(0, 5).length ? (demandModel.items || []).slice(0, 5).map(item => (
+        <View key={item.itemId || item.name} style={S.itemRow}><Text style={[S.body, { flex: 1 }]}>{item.name}</Text><Text style={S.label}>{item.unitsNext7Days} units</Text></View>
+      )) : <Text style={S.caption}>Collected orders will appear here as demand history builds.</Text>}
+      <Text style={S.caption}>Same weekday baseline MAE: {metric(demandBase.evaluation?.maeUnits, ' units')} · MAPE: {metric(demandBase.evaluation?.mapePercent, '%')}</Text>
+      <Text style={S.caption}>Matched holdout MAE: XGBoost style {metric(demandModel.evaluation?.gradientBoostingMae, ' units')} · same weekday {metric(demandModel.evaluation?.sameWeekdayMae, ' units')} · seven day average {metric(demandModel.evaluation?.movingAverageMae, ' units')}</Text>
+      <Text style={S.caption}>Matched holdout RMSE: XGBoost style {metric(demandModel.evaluation?.gradientBoostingRmse, ' units')} · {demandModel.evaluation?.gradientBoostingSamples || 0} item day predictions · {demandModel.status}</Text>
+
+      <Text style={[S.label, S.divider]}>Trust score and order completion</Text>
+      <Text style={S.body}>Baseline correlation: {metric(trustBase.correlation)} · {trustBase.sampleSize || 0} resolved orders</Text>
+      <Text style={S.caption}>Logistic Regression holdout AUC: {metric(trustModel.auc)} · Brier score: {metric(trustModel.brier)} · {trustModel.validationSamples || 0} holdout orders · {trustModel.status}</Text>
+      {(trustBase.groups || []).map(group => <Text key={group.min} style={S.caption}>{group.min}–{group.max} score: {group.completionRatePercent == null ? 'no data' : `${group.completionRatePercent}%`} completion ({group.orders} orders)</Text>)}
+      <Text style={S.caption}>{trustModel.caveat || trustBase.note}</Text>
+
+      <Text style={[S.label, S.divider]}>Repeat customer prediction</Text>
+      <Text style={S.body}>{repeatModel.likelyReturningCustomers ?? repeatBase.likelyReturningCustomers ?? 0} likely returning out of {repeatModel.activeCustomers ?? repeatBase.activeCustomers ?? 0} recent customers · 30-day horizon</Text>
+      <Text style={S.caption}>RFM Logistic Regression F1: {metric(repeatModel.evaluation?.f1)} · AUC: {metric(repeatModel.evaluation?.auc)} · {repeatModel.evaluation?.samples || 0} holdout examples · {repeatModel.status}</Text>
+      <Text style={S.caption}>Same holdout frequency rule F1: {metric(repeatModel.sameHoldoutRuleBaseline?.f1)} · walk forward majority baseline F1: {metric(repeatBase.evaluation?.majorityBaselineF1)}</Text>
+
+      <Text style={[S.label, S.divider]}>Collaborative item recommendations</Text>
+      <Text style={S.body}>Collaborative Precision@3: {metric(recs.collaborativeFiltering?.precisionAt3)} · Recall@3: {metric(recs.collaborativeFiltering?.recallAt3)} · {recs.collaborativeFiltering?.samples || 0} customers</Text>
+      <Text style={S.caption}>Popularity baseline Precision@3: {metric(recs.precisionAt3)} · Recall@3: {metric(recs.recallAt3)}. {recs.note || 'Chronological leave last order out evaluation.'}</Text>
+    </Panel>
+  );
+}
+
 export function Merchant({
-  vendor, orders, form, setForm, busy, error, signIn, apply, money, updateShop,
+  vendor, orders, analytics, form, setForm, busy, error, signIn, apply, money, updateShop,
   merchantCode, resetMerchantCode, openPrivacy,
   shopNote, setShopNote, itemName, setItemName, itemPrice, setItemPrice, addItem, updateOrder, downloadPrint, signOut,
   language = 'en', askAssistant, confirmAssistantAction,
@@ -201,6 +243,7 @@ export function Merchant({
             <Field label="Shop announcement" value={shopNote ?? vendor.note ?? ''} onChangeText={setShopNote} />
             <Action label="Save announcement" tone="secondary" disabled={shopNote == null} onPress={() => updateShop({ note: shopNote })} />
           </Panel>
+          <ResearchAnalytics analytics={analytics} />
           <Panel title="Menu">
             {(vendor.menu || []).map((item, index) => (
               <View key={item.id || index} style={S.itemRow}>

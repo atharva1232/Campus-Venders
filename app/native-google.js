@@ -26,6 +26,9 @@ export async function signInWithNativeGoogle() {
     if (err.code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
       throw new Error('Google Play services is unavailable. Sign in with email or update Google Play services.');
     }
+    if (String(err.code) === '10' || err.code === statusCodes.DEVELOPER_ERROR || /developer_error/i.test(String(err.message || ''))) {
+      throw new Error('Google rejected this Android app configuration. Its package name and APK signing SHA-1 must match an Android OAuth client in Google Cloud.');
+    }
     throw new Error('Couldn’t complete Google sign-in. Try again or use email.');
   }
 }

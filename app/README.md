@@ -41,6 +41,18 @@ Set the following in the mobile service's Render environment.
 
 The Blueprint generates `MOBILE_AUTH_SECRET`. Keep it stable across releases. It protects email codes, IP identifiers, and ban identifiers. `MOBILE_ONLY=1` enables mobile release routing. Keep the website service pointed at its existing branch and database.
 
+## Research models and metrics
+
+The merchant dashboard reports existing baselines alongside experimental models. These models train from the app's transaction history and run in the Node API. They are not guaranteed to have adequate data: the panel labels sparse results and presents sample counts. The XGBoost-style regression is a small in-project implementation of regularized second-order tree boosting, not the official XGBoost library.
+
+- **Queue wait:** Median time per queue position remains the baseline. A shallow gradient boosting regressor uses queue snapshot, local hour, weekday, and item quantity; the dashboard compares chronological holdout MAE and RMSE with the median baseline. It requires at least 12 orders with explicit ready timestamps. It predicts the time from order placement to ready, so it should be described as preparation/queue time.
+- **Demand:** Same-weekday mean remains the baseline. Experimental item forecasts use a seven-day moving average and an XGBoost-style second-order boosted regressor using 1, 7, 14, and 21 day sales lags plus weekday. Candidate and baseline MAE are compared on matched chronological holdout dates; the boosted model also reports RMSE. Boosting needs at least 70 observed calendar days, history is capped at one year, and zero sales days are included in the observed interval.
+- **Trust score:** Pearson correlation and score-band collection rates remain descriptive baselines. Logistic Regression predicts collection from the trust score captured at placement. The dashboard reports chronological holdout AUC and Brier score. Rejection, cancellation, and missed pickup are non-collection labels; this association is not causal and should not be used to justify automatic denial.
+- **Repeat customers:** The frequency and recency rule remains the baseline. An RFM Logistic Regression uses recency, 30/90 day frequency, and log monetary value to estimate a collected-food customer's 30 day return. Chronological holdout precision, recall, F1, and AUC are displayed alongside the rule baseline on the same holdout examples. Sparse data falls back to the rule.
+- **Recommendations:** The existing frequency, recency, and popularity rank is combined with user-item cosine collaborative filtering. Collaborative ranking is evaluated by chronological leave-last-order-out Precision@3 and Recall@3 alongside the popularity baseline.
+
+These are research prototypes, not independently validated production predictions. Report the time window, record counts, data sparsity, exact split, and metric definitions. Treat small-sample values as exploratory, do not invent results, and use aggregate outputs without customer identifiers.
+
 Check `/api/mobile/health` after deployment. The health response confirms connectivity and configuration presence. Confirm email delivery and Google sign-in separately with real accounts before release. The free Render service can suspend while idle, so select an always-on service for the production launch.
 
 ## Configure Google and build

@@ -96,7 +96,7 @@ export function Explore({ shops, visible, category, categories, setCategory, que
             <Text style={S.caption} numberOfLines={1}>{shop.category} · {shop.location}</Text>
             <View style={S.detailMeta}>
               <Icon name="time-outline" size={15} color={colors.muted} />
-              <Text style={S.caption}>~{shop.avgServe || 2} min service · {shop.queue || 0} in queue</Text>
+              <Text style={S.caption}>~{shop.waitEstimate?.minutes ?? Math.max(1, ((shop.queue || 0) + 1) * (shop.avgServe || 2))} min estimated wait · {shop.queue || 0} in queue</Text>
             </View>
           </View>
           <Icon name="chevron-forward" size={16} color={colors.muted} />
@@ -128,7 +128,8 @@ export function ShopDetails({
           </View>
           <View style={S.detailMeta}>
             <Icon name="time-outline" size={15} color={colors.muted} />
-            <Text style={S.body}>{shop.queue || 0} in queue · ~{shop.avgServe || 2} min service</Text>
+            <Text style={S.body}>{shop.queue || 0} in queue · ~{shop.waitEstimate?.minutes ?? Math.max(1, ((shop.queue || 0) + 1) * (shop.avgServe || 2))} min estimated wait</Text>
+            {shop.waitEstimate?.sampleSize > 0 && <Text style={S.caption}>Based on {shop.waitEstimate.sampleSize} recent completed orders{shop.waitEstimate.maeMinutes != null ? ` · historical MAE ${shop.waitEstimate.maeMinutes} min` : ''}</Text>}
           </View>
           {shop.note ? <Text style={S.body}>{shop.note}</Text> : null}
         </View>

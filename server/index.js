@@ -8,8 +8,9 @@ const path = require("path");
 const express = require("express");
 const cors = require("cors");
 const DB = require("./db");
+const Analytics = require("./analytics");
 const { OAuth2Client } = require("google-auth-library");
-const { sendCode, sendEmail, sendMerchantApplication, sendBanNotice, sendMerchantDecision } = require("./mail");
+const { sendCode, sendEmail, sendMerchantApplication, sendBanNotice, sendMerchantDecision, sendMerchantDeleteAction } = require("./mail");
 
 const PORT = Number(process.env.PORT) || 10000;
 const ORIGINS = (process.env.ALLOWED_ORIGINS || "http://localhost:8000").split(",").map((s) => s.trim()).filter(Boolean);
@@ -114,7 +115,7 @@ async function needStudent(req, res) {
 }
 async function needVendor(req, res) {
   const id = await sessionSubject(req.get("x-vendor-token"), "vendor");
-  const v = id && (await C.vendors.findOne({ _id: id }));
+  const v = id && (await C.vendors.findOne({ _id: id, deletedAt: { $exists: false } }));
   if (!v) { fail(res, 401, "Please log in to your shop again."); return null; }
   return v;
 }
@@ -424,14 +425,14 @@ app.post("/api/mobile/auth/google", wrap(async (req, res) => {
 
 app.post("/api/mobile/vendor/send-code", wrap(async (req, res) => {
   const email = canonicalGmail(str(req.body?.email, 120));
-  const vendor = await C.vendors.findOne({ nameKey: DB.nameKey(req.body?.shop), ownerEmail: email });
+  const vendor = await C.vendors.findOne({ nameKey: DB.nameKey(req.body?.shop), ownerEmail: email, deletedAt: { $exists: false } });
   if (!vendor) return fail(res, 400, "Enter the approved shop name and its owner Gmail.");
   return sendMobileCode(res, `mobile:vendor:${vendor._id}`, vendor.ownerEmail, null);
 }));
 
 app.post("/api/mobile/vendor/verify", wrap(async (req, res) => {
   const email = canonicalGmail(str(req.body?.email, 120));
-  const vendor = await C.vendors.findOne({ nameKey: DB.nameKey(req.body?.shop), ownerEmail: email });
+  const vendor = await C.vendors.findOne({ nameKey: DB.nameKey(req.body?.shop), ownerEmail: email, deletedAt: { $exists: false } });
   const verified = vendor && await consumeMobileCode(`mobile:vendor:${vendor._id}`, req.body?.code);
   if (!verified) return fail(res, 400, "That code is incorrect or expired. Ask for a new one.");
   return res.json({ token: await newSession("vendor", vendor._id), vendorId: vendor._id });
@@ -492,22 +493,60 @@ app.put("/api/me", wrap(async (req, res) => {
 
 /* ---------- one call for the website's live refresh ---------- */
 app.get("/api/sync", wrap(async (req, res) => {
-  const out = { vendors: (await C.vendors.find({}).sort({ createdAt: 1, _id: 1 }).toArray()).map(vendorOut) };
+  const [shopRows, waitRows] = await Promise.all([
+    C.vendors.find({ deletedAt: { $exists: false } }).sort({ createdAt: 1, _id: 1 }).toArray(),
+    C.orders.find({ status: { $in: ["ready", "collected"] }, "data.queueAtPlacement": { $exists: true } }).sort({ createdAt: -1 }).limit(5000).toArray(),
+  ]);
+  const out = { vendors: shopRows.map(row => {
+    const shop = vendorOut(row);
+    shop.waitEstimate = row.data.status === "closed"
+      ? { minutes: 0, sampleSize: 0, validationSamples: 0, maeMinutes: null, confidence: "shop is closed" }
+      : Analytics.queueEstimate(waitRows.filter(order => String(order.vendorId) === String(row._id)), row.data.queue, row.data.avgServe);
+    return shop;
+  }) };
   const s = await loadStudent(req);
   if (s && s.blocked) out.blocked = true;
   else if (s) {
     out.me = { ...studentOut(s), trust: await studentTrustProfile(s._id) };
     out.noShows = await noShowsOf(s._id);
-    out.myOrders = (await C.orders.find({ studentId: s._id }).sort({ createdAt: -1 }).limit(100).toArray()).map(orderOut);
+    const studentOrderRows = await C.orders.find({ studentId: s._id }).sort({ createdAt: -1 }).limit(100).toArray();
+    out.myOrders = studentOrderRows.map(orderOut);
     out.myFeedback = (await C.feedback.find({ studentId: s._id }).sort({ createdAt: -1 }).toArray()).map(feedbackOut);
+    const [vendorRows, collectedOrders] = await Promise.all([
+      C.vendors.find({ deletedAt: { $exists: false } }).toArray(),
+      C.orders.find({ status: "collected", "data.type": { $ne: "print" } }).sort({ createdAt: -1 }).limit(2000).toArray(),
+    ]);
+    out.recommendationData = Analytics.itemRecommendations(studentOrderRows, vendorRows, collectedOrders);
   }
   const vid = await sessionSubject(req.get("x-vendor-token"), "vendor");
   if (vid) {
     out.vendorId = vid;
     out.vendorOrders = (await C.orders.find({ vendorId: vid }).sort({ createdAt: -1 }).limit(200).toArray()).map(orderOut);
     out.vendorFeedback = (await C.feedback.find({ vendorId: vid }).sort({ createdAt: -1 }).toArray()).map(feedbackOut);
+    const [shop, analyticsOrders, allShops, collectedOrders] = await Promise.all([
+      C.vendors.findOne({ _id: vid, deletedAt: { $exists: false } }),
+      C.orders.find({ vendorId: vid }).sort({ createdAt: -1 }).limit(2000).toArray(),
+      C.vendors.find({ deletedAt: { $exists: false } }).toArray(),
+      C.orders.find({ status: "collected", "data.type": { $ne: "print" } }).sort({ createdAt: -1 }).limit(2000).toArray(),
+    ]);
+    if (shop) {
+      out.vendorAnalytics = Analytics.vendorAnalytics(analyticsOrders, shop.data);
+      out.vendorAnalytics.recommendations = Analytics.itemRecommendations([], allShops, collectedOrders).evaluation;
+    }
   }
   res.json(out);
+}));
+
+// Students receive personalized repeat-item suggestions in the same private sync response.
+app.get("/api/mobile/recommendations", wrap(async (req, res) => {
+  const student = await needStudent(req, res);
+  if (!student) return;
+  const [orders, shops, popularOrders] = await Promise.all([
+    C.orders.find({ studentId: student._id }).sort({ createdAt: -1 }).limit(500).toArray(),
+    C.vendors.find({ deletedAt: { $exists: false } }).toArray(),
+    C.orders.find({ status: "collected", "data.type": { $ne: "print" } }).sort({ createdAt: -1 }).limit(2000).toArray(),
+  ]);
+  return res.json(Analytics.itemRecommendations(orders, shops, popularOrders));
 }));
 
 /* ---------- orders (students) ---------- */
@@ -549,7 +588,7 @@ app.post("/api/orders", wrap(async (req, res) => {
     id, token, type: b.type === "print" ? "print" : "food", vendorId: row._id, items, total,
     pickup: /^(ASAP|\d{2}:\d{2})$/.test(b.pickup) ? b.pickup : "ASAP", note: str(b.note, 100),
     student: { id: s._id, name: s.name, cls: s.cls, phone: s.phone, email: s.email },
-    createdAt: Date.now(), ...(print ? { print } : {}),
+    createdAt: Date.now(), queueAtPlacement: Math.max(0, Number(v.queue) || 0), ...(print ? { print } : {}),
   };
   await C.orders.insertOne({ _id: id, vendorId: row._id, studentId: s._id, status: "placed", data, createdAt: new Date() });
   if (file) await C.printFiles.insertOne({ _id: id, dataUrl: file });
@@ -656,7 +695,7 @@ app.post("/api/mobile/orders", orderLimit, wrap(async (req, res) => {
       items, subtotal, total: Math.round((subtotal + fee) * 100) / 100,
       pickup: clockTime.test(body.pickup) ? body.pickup : "ASAP", note: str(body.note, 100),
       student: { id: student._id, name: student.name, cls: student.cls, phone: student.phone, trust: await studentTrustProfile(student._id) },
-      createdAt: Date.now(), ...(print ? { print } : {}),
+      createdAt: Date.now(), queueAtPlacement: Math.max(0, Number(vendor.data.queue) || 0), ...(print ? { print } : {}),
       ...(fee ? { warningFee: { percent, amount: fee, forMerchant: true, level: feeLevel } } : {}),
     };
 
@@ -677,8 +716,12 @@ app.post("/api/mobile/orders", orderLimit, wrap(async (req, res) => {
 }));
 
 async function changeMobileOrder(filter, status, session) {
+  const now = Date.now();
+  const changes = { status, "data.updatedAt": now };
+  if (status === "ready") changes["data.readyAt"] = now;
+  if (status === "collected") changes["data.collectedAt"] = now;
   return C.orders.findOneAndUpdate(filter, {
-    $set: { status, "data.updatedAt": Date.now() },
+    $set: changes,
   }, { returnDocument: "before", session });
 }
 
@@ -848,7 +891,7 @@ app.post("/api/mobile/vendor-applications", merchantApplicationLimit, wrap(async
 
   const url = action => `${publicBase(req)}/api/mobile/vendor-applications/${applicationId}/decision?token=${token}&action=${action}`;
   try {
-    await sendMerchantApplication(ADMIN_EMAIL, data, url("approve"), url("reject"));
+    await sendMerchantApplication(ADMIN_EMAIL, data, url("approve"), url("reject"), url("delete"));
   } catch (err) {
     await C.vendorApplications.deleteOne({ _id: applicationId, status: "pending" });
     console.error("Merchant review email failed:", err.message);
@@ -879,18 +922,20 @@ function reviewHeaders(req, res, next) {
 }
 
 app.get("/api/mobile/vendor-applications/:id/decision", reviewHeaders, wrap(async (req, res) => {
-  const action = req.query.action === "approve" ? "approved" : req.query.action === "reject" ? "rejected" : null;
+  const action = req.query.action === "approve" ? "approved" : req.query.action === "reject" ? "rejected" : req.query.action === "delete" ? "deleted" : null;
   const filter = reviewFilter(req.params.id, req.query.token);
   const application = action && filter && await C.vendorApplications.findOne(filter);
   if (!application) return res.status(410).send("This review link is invalid, expired, or already used.");
   const { data } = application;
-  res.type("html").send(`<!doctype html><meta name="viewport" content="width=device-width"><body style="font:16px Arial;background:#f5f0e6;color:#16302a;padding:10vh 8vw"><h1>${action === "approved" ? "Approve" : "Decline"} this shop?</h1><p>${htmlEscape(data.name)} · ${htmlEscape(data.category)} · ${htmlEscape(data.location)}</p><p>${htmlEscape(data.ownerEmail)} · ${htmlEscape(data.phone)}</p><form method="post" action="/api/mobile/vendor-applications/${encodeURIComponent(req.params.id)}/decision"><input type="hidden" name="token" value="${req.query.token}"><input type="hidden" name="action" value="${action}"><button style="background:#16302a;color:white;padding:14px;border:0;border-radius:10px">Confirm</button></form></body>`);
+  const heading = action === "approved" ? "Approve this shop?" : action === "rejected" ? "Reject this application?" : "Delete this pending application?";
+  const buttonColor = action === "deleted" ? "#9b372c" : "#16302a";
+  res.type("html").send(`<!doctype html><meta name="viewport" content="width=device-width"><body style="font:16px Arial;background:#f5f0e6;color:#16302a;padding:10vh 8vw"><h1>${heading}</h1><p>${htmlEscape(data.name)} · ${htmlEscape(data.category)} · ${htmlEscape(data.location)}</p><p>${htmlEscape(data.ownerEmail)} · ${htmlEscape(data.phone)}</p><form method="post" action="/api/mobile/vendor-applications/${encodeURIComponent(req.params.id)}/decision"><input type="hidden" name="token" value="${htmlEscape(req.query.token)}"><input type="hidden" name="action" value="${action}"><button style="background:${buttonColor};color:white;padding:14px;border:0;border-radius:10px">Confirm</button></form></body>`);
 }));
 
 app.post("/api/mobile/vendor-applications/:id/decision", reviewHeaders, express.urlencoded({ extended: false, limit: "4kb" }), wrap(async (req, res) => {
   const action = req.body?.action;
   const filter = reviewFilter(req.params.id, req.body?.token);
-  if (!filter || !["approved", "rejected"].includes(action)) {
+  if (!filter || !["approved", "rejected", "deleted"].includes(action)) {
     return res.status(410).send("This review link is invalid, expired, or already used.");
   }
 
@@ -913,12 +958,58 @@ app.post("/api/mobile/vendor-applications/:id/decision", reviewHeaders, express.
   if (!decided) return res.status(410).send("This review link is invalid, expired, or already used.");
 
   try {
-    await sendMerchantDecision(decided.data.ownerEmail, decided.data.name, action === "approved");
-    return res.send(`Shop ${action}. The merchant has been emailed.`);
+    await sendMerchantDecision(decided.data.ownerEmail, decided.data.name, action === "approved" ? "approved" : action === "rejected" ? "not approved" : "removed from review");
   } catch (err) {
     console.error("Merchant decision email failed:", err.message);
-    return res.send(`Shop ${action}. The email could not be sent. Please notify the merchant.`);
   }
+  if (action === "approved") {
+    const deleteToken = newToken();
+    await C.vendorAdminActions.insertOne({ _id: sha(deleteToken), kind: "delete-shop", vendorId: decided.data.id, createdAt: new Date(), expiresAt: days(30) });
+    const deleteUrl = `${publicBase(req)}/api/mobile/admin/shops/${encodeURIComponent(decided.data.id)}/delete?token=${deleteToken}`;
+    try {
+      await sendMerchantDeleteAction(ADMIN_EMAIL, decided.data.name, decided.data.location, deleteUrl);
+    } catch (err) {
+      await C.vendorAdminActions.deleteOne({ _id: sha(deleteToken) });
+      console.error("Admin shop deletion email failed:", err.message);
+    }
+  }
+  return res.send(action === "deleted" ? "The pending application was deleted. The shop owner has been notified." : `Shop application ${action}. The shop owner has been notified.`);
+}));
+
+function vendorDeletionFilter(id, token) {
+  if (typeof token !== "string" || !/^[A-Za-z0-9_-]{40,100}$/.test(token)) return null;
+  return { _id: sha(token), kind: "delete-shop", vendorId: id, expiresAt: { $gt: new Date() } };
+}
+
+app.get("/api/mobile/admin/shops/:id/delete", reviewHeaders, wrap(async (req, res) => {
+  const filter = vendorDeletionFilter(req.params.id, req.query.token);
+  const action = filter && await C.vendorAdminActions.findOne(filter);
+  const shop = action && await C.vendors.findOne({ _id: req.params.id });
+  if (!shop) return res.status(410).send("This shop removal link is invalid, expired, or already used.");
+  const token = htmlEscape(req.query.token);
+  res.type("html").send(`<!doctype html><meta name="viewport" content="width=device-width"><body style="font:16px Arial;background:#f5f0e6;color:#16302a;padding:10vh 8vw"><h1>Delete ${htmlEscape(shop.data.name)} from Campus Vendors?</h1><p>This removes the shop from listings and disables merchant sign-in. Existing orders and feedback will be kept.</p><form method="post" action="/api/mobile/admin/shops/${encodeURIComponent(req.params.id)}/delete"><input type="hidden" name="token" value="${token}"><button style="background:#9b372c;color:white;padding:14px;border:0;border-radius:10px">Confirm delete shop</button></form></body>`);
+}));
+
+app.post("/api/mobile/admin/shops/:id/delete", reviewHeaders, express.urlencoded({ extended: false, limit: "4kb" }), wrap(async (req, res) => {
+  const filter = vendorDeletionFilter(req.params.id, req.body?.token);
+  if (!filter) return res.status(410).send("This shop removal link is invalid, expired, or already used.");
+  const removed = await DB.transaction(async session => {
+    const action = await C.vendorAdminActions.findOneAndDelete(filter, { session });
+    if (!action) return null;
+    const shop = await C.vendors.findOneAndDelete({ _id: req.params.id }, { session });
+    if (!shop) return false;
+    await C.vendorDeletions.updateOne({ _id: req.params.id }, { $setOnInsert: { deletedAt: new Date() } }, { upsert: true, session });
+    await C.sessions.deleteMany({ kind: "vendor", subject: req.params.id }, { session });
+    await C.vendorAdminActions.deleteMany({ vendorId: req.params.id }, { session });
+    return shop;
+  });
+  if (!removed) return res.status(410).send("This shop removal link is invalid, expired, or already used.");
+  try {
+    await sendMerchantDecision(removed.ownerEmail, removed.data.name, "removed from Campus Vendors by the admin");
+  } catch (err) {
+    console.error("Shop removal notice email failed:", err.message);
+  }
+  return res.send(`Shop ${htmlEscape(removed.data.name)} was deleted from Campus Vendors. Existing orders and feedback remain saved.`);
 }));
 
 /* ---------- vendors ---------- */
@@ -1144,7 +1235,11 @@ app.put("/api/vendor/orders/:id", wrap(async (req, res) => {
   const status = String(req.body.status || "");
   if (!(NEXT[o.status] || []).includes(status)) return fail(res, 409, `Can't change this order from "${o.status}" to "${status}".`);
   // only if nobody changed it in the meantime
-  const upd = await C.orders.updateOne({ _id: o._id, status: o.status }, { $set: { status, "data.updatedAt": Date.now() } });
+  const now = Date.now();
+  const changes = { status, "data.updatedAt": now };
+  if (status === "ready") changes["data.readyAt"] = now;
+  if (status === "collected") changes["data.collectedAt"] = now;
+  const upd = await C.orders.updateOne({ _id: o._id, status: o.status }, { $set: changes });
   if (!upd.modifiedCount) return fail(res, 409, "This order was just changed. Refresh and try again.");
   // keep the free database small: a print file isn't needed once the job is finished
   if (["collected", "rejected", "no_show"].includes(status)) await C.printFiles.deleteOne({ _id: o._id });

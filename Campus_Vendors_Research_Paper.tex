@@ -1,0 +1,530 @@
+\documentclass[conference,a4paper]{IEEEtran}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{tabularx}
+\usepackage{array}
+\title{Operational Analytics for a Campus Vendor Ordering Application}
+\author{\IEEEauthorblockN{Anjney Rohit Shah}\IEEEauthorblockA{Department of Computer Science\\RV College of Engineering\\Bengaluru, India\\\texttt{anjneyrohitshah.cs25@rvce.edu.in}}\and\IEEEauthorblockN{Aarush Sequeira}\IEEEauthorblockA{Department of Computer Science\\RV College of Engineering\\Bengaluru, India\\\texttt{aarushdominics.cs25@rvce.edu.in}}\and\IEEEauthorblockN{Atharva Patil}\IEEEauthorblockA{Department of Computer Science\\RV College of Engineering\\Bengaluru, India\\\texttt{atharvaishwarp.cs25@rvce.edu.in}}\and\IEEEauthorblockN{Akshay B}\IEEEauthorblockA{Department of Computer Science\\RV College of Engineering\\Bengaluru, India\\\texttt{akshayb.cs26@rvce.edu.in}}}
+\begin{document}
+\maketitle
+\begin{abstract}
+Campus vendors often lack effective digital tools to analyse waiting lists and predict sales. The Campus Vendors app connects students with local vendors and lets them search for shops, view menus and stock, place food and printing orders, and track order status. Vendors apply for approval before managing shop information, menus, stock, waiting lists, and orders. This paper describes five analytics tasks and compares simple baselines with experimental models implemented in the application: queue time estimation, item demand forecasting, trust score validation, repeat purchase prediction, and item recommendation. The advanced methods include gradient boosted regression, an XGBoost style second order tree booster, Logistic Regression, RFM classification, and user item collaborative filtering. The evaluation uses chronological holdouts and reports sample counts and appropriate error or ranking metrics. Real transaction outcomes have not yet been validated for this study, so no measured accuracy claims are made.
+\end{abstract}
+\begin{IEEEkeywords}
+Campus vendors, waiting time estimation, demand forecasting, recommendation systems, customer behavior, mobile application analytics.
+\end{IEEEkeywords}
+
+
+\section{Introduction}
+
+Students near a campus may need to decide where to buy food, print a document, or find an everyday service. A shop can be open yet difficult to reach during a short break, while a vendor may not know how many people are waiting or which menu items are likely to sell. Campus Vendors addresses these practical problems through a mobile directory and ordering workflow. Students can browse shops, inspect menus and availability, submit food or print orders, and follow order status. Merchants can update shop status, manage menu stock, and move orders through preparation and pickup.\par
+
+The project records order placement time, shop and pseudonymous student references, ordered items, a queue snapshot, and later status changes. These events support analyses of customer waiting, item demand, order completion, repeat visits, and recommendations. The application now provides both transparent baselines and experimental statistical learning methods. The purpose of this paper is to document their inputs, equations, temporal evaluation, and limitations. The algorithms are implemented, but their predictive value has not been established using verified live transaction data.\par
+
+The main contribution is a single application design that makes its analytical assumptions visible. It displays waiting time and item suggestions to students, and it gives merchants forecasts and evaluation metrics. Sparse data is reported as limited history. The evaluation plan uses chronological holdouts so that later transactions do not inform predictions made for earlier dates.\par
+
+\section{Application And Data}
+
+Students can sign in to the app, search for shops, place food orders and print jobs, and review order history. Vendors apply to register a shop and wait for approval. Once approved, they can update shop details, waiting lists, menus, stock, and orders. Shop, student, and order data is stored in MongoDB. The mobile app communicates with the server API. Each order records the shop waiting list at the time it is placed. Status changes record when orders are ready and collected. These records support the analyses described in this paper.\par
+
+The data used depends on the question. Waiting time estimation uses order timing and the waiting list recorded at placement. Sales analysis groups food order quantities by item and local calendar weekday. Trust analysis compares the score saved at order placement with the eventual order status. Repeat purchase analysis groups food orders by pseudonymous student identifier and time. Recommendation validation compares items in a held out order with items ranked using earlier order data.\par
+
+The analysis does not require names, phone numbers, email addresses, or device addresses. Reports should contain aggregate counts and rates. Identifiers are used within the service to group transactions for personalization, but should not appear in a class paper or shared results table.\par
+
+\begin{table}[t]
+
+\caption{MODEL PARAMETERS, EQUATIONS AND VALIDATION METRICS}
+
+\label{tab:model-metrics}
+
+\centering
+
+\footnotesize
+
+\setlength{\tabcolsep}{2.5pt}
+
+\renewcommand{\arraystretch}{1.04}
+
+\begin{tabularx}{\columnwidth}{|p{0.66in}|X|}
+
+\hline
+
+\textbf{Model} & \textbf{Implemented values and evaluation} \\ \hline
+
+Queue wait & Baseline: median time per queue position, up to 40 recent ready orders. Candidate: shallow gradient boosted regression using queue count, local hour, weekday, and item quantity. Requires 12 eligible training orders. Compare MAE and RMSE on the same chronological holdout orders. \\ \hline
+
+Demand & Seven day forecast. Baseline: same weekday mean. Candidates: seven day moving average and XGBoost style second order regression using 1, 7, 14, and 21 day lags plus weekday. Requires 70 observed calendar days for the boosted forecast. Compare MAE on matched chronological holdout dates; also report RMSE. \\ \hline
+
+Trust score & Baselines: Pearson correlation and collection rates in four score bands. Candidate: Logistic Regression using score at order placement. Chronological 80/20 holdout reports AUC and Brier score. Fewer than 40 resolved orders is exploratory; rejection is a vendor influenced outcome. \\ \hline
+
+Repeat customer & 30 day horizon. Compare the frequency and recency rule with RFM Logistic Regression using recency, 30 and 90 day frequency, and log order value. A chronological split leaves a complete 30 day outcome gap. Report precision, recall, F1, and AUC on matched examples; insufficient history falls back to the rule. \\ \hline
+
+Item suggestions & Hybrid frequency, popularity, and recency ranking is augmented with user item cosine collaborative filtering. Chronological leave last order out evaluation compares collaborative filtering with popularity using Precision@3 and Recall@3. The live list is limited to three available items. \\ \hline
+
+\end{tabularx}
+
+\end{table}
+
+\section{System Architecture And Event Flow}
+
+Campus Vendors uses a mobile client and an Express server connected to MongoDB. The client presents separate student and merchant workflows. Students browse approved shops, check item availability, place food or print orders, and follow order status. A merchant first submits shop information for review. After approval, the merchant can update shop details, menus, stock, queue count, and order status. The server exposes API routes for these actions and returns shop and order information to the app.\par
+
+The analytical flow begins when an order is placed. The server records its creation time, shop and student references, selected items, quantity, order type, and queue count at placement. Later status changes provide evidence that an order was accepted, prepared, collected, rejected, canceled, or not collected. Analytics functions select the fields needed for each calculation. Collected orders supply sales and service time examples. Resolved order outcomes support the trust score summary. Student references allow the service to group earlier orders for repeat purchase and recommendations.\par
+
+The same event record supports several analyses, but each model applies its own filters. Print jobs are excluded from food demand and food recommendations. Rejected orders are not counted as completed sales or queue service samples. Timestamps are converted to India local calendar dates for weekday demand. The server returns model estimates and evaluation summaries with the merchant analytics response. Models train from available order history when the configured minimum sample conditions are met; otherwise, the application identifies the limited history and uses its simpler fallback.\par
+
+\begin{table}[t]
+
+\caption{DATA FIELDS AND ANALYTICAL USE}
+
+\label{tab:data-dictionary}
+
+\centering
+
+\footnotesize
+
+\setlength{\tabcolsep}{2.5pt}
+
+\renewcommand{\arraystretch}{1.04}
+
+\begin{tabularx}{\columnwidth}{|p{0.58in}|X|X|X|}
+
+\hline
+
+\textbf{Record} & \textbf{Fields used} & \textbf{Purpose} & \textbf{Handling} \\ \hline
+
+Shop & Shop identifier, status, queue, service time, menu stock & Current availability and queue estimate & Closed shops are filtered from recommendations \\ \hline
+
+Order & Creation time, status changes, queue at placement, ready time, collection time & Queue samples, completed sales, and outcome labels & Use only statuses appropriate to each model \\ \hline
+
+Order items & Item identifier, item name, quantity, print type & Demand totals and item ranking & Print requests are excluded from food analysis \\ \hline
+
+Student reference & Pseudonymous student identifier and earlier orders & Repeat purchase and personal suggestions & Used for grouping inside the service \\ \hline
+
+Trust snapshot & Trust score saved at order placement & Association with a later resolved outcome & Report counts and avoid causal claims \\ \hline
+
+Calendar date & Order timestamp converted to India time & Weekday demand groups & Forecasts use earlier matching weekdays \\ \hline
+
+\end{tabularx}
+
+\end{table}
+
+The table lists fields used by the analytics. It does not imply that personal identity fields are included in the reported research results.\par
+
+\section{Queue Waiting Time Estimation}
+
+A shop waiting list alone does not show how long a student will wait. Processing time varies between shops and can change over time. The current model estimates processing time per position from recent orders that include both a waiting list value and a ready time. For order i, let T$_i$ be the minutes from placement to ready, and let Q$_i$ be the number of people on the waiting list when the order was placed. Processing time per position is R$_i$ = T$_i$ / (Q$_i$ + 1). The additional one accounts for the order being estimated.\par
+
+The shop estimate is the median of up to forty recent R$_i$ values. If suitable history is unavailable, the app uses the shop's configured service time. Given a current waiting list size Q, the estimated wait is W = (Q + 1) $\times$ median(R), rounded to the nearest minute. A closed shop reports zero wait. Accepted orders count as active work when calculating the live effective waiting list. The effective waiting list is the larger of the shop counter and the accepted order count. Rejected and uncollected orders are excluded because they were not served.\par
+
+Validation follows time order. Each eligible order is predicted from at least three earlier eligible orders. Mean absolute error in minutes is MAE = (1 / n) $\Sigma$ |T$_i$ $-$ W$_i$|. A smaller MAE means predicted ready times were closer to actual ready times on average. The dashboard also reports the number of validation orders and the number of processing time samples. This matters because an MAE from two orders is less stable than one based on many weeks of activity.\par
+
+Waiting lists are updated manually and may become outdated or inconsistent with accepted orders. Processing time is also affected by staff availability, interruptions, and item complexity. The advanced candidate is a shallow gradient boosted regression model with queue count, local hour, weekday, and item quantity as features. Each historical prediction is trained only on earlier ready time observations. At least twelve eligible records are required for this candidate; the median baseline remains available when data is sparse. Its performance is compared with the baseline on the same chronological holdout orders using MAE and RMSE. Research compares queueing theory and machine learning for waiting time prediction and finds that the best approach depends on how closely the system meets model assumptions [1]. Mobile self ordering also affects waiting lists and business priorities [2]. Food delivery studies use absolute error to assess time predictions [3].\par
+
+The following tables show how example scores are calculated. These values are illustrative and are not measured Campus Vendors results.\par
+
+\begin{table}[t]
+
+\caption{EXAMPLE WAITING TIME SCORE CALCULATIONS}
+
+\label{tab:queue-example}
+
+\centering
+
+\footnotesize
+
+\setlength{\tabcolsep}{2.5pt}
+
+\renewcommand{\arraystretch}{1.04}
+
+\begin{tabularx}{\columnwidth}{|p{0.58in}|X|X|X|}
+
+\hline
+
+\textbf{Order} & \textbf{Actual wait in minutes} & \textbf{Estimated wait in minutes} & \textbf{Absolute error in minutes} \\ \hline
+
+A & 20 & 25 & 5 \\ \hline
+
+B & 14 & 11 & 3 \\ \hline
+
+C & 30 & 34 & 4 \\ \hline
+
+Mean & 21.3 & 23.3 & 4.0 \\ \hline
+
+\end{tabularx}
+
+\end{table}
+
+Example calculation: MAE = (5 + 3 + 4) / 3 = 4 minutes.\par
+
+\section{Sales Pattern Prediction}
+
+Vendors need to estimate how many units of each item may sell so they can plan preparation and stock. The app groups collected food orders by item and India local calendar weekday. For each item and weekday, the baseline predicts sales using the mean quantity from earlier matching weekdays. A day is included even if an item had zero sales, provided it falls after the first successfully processed order. This avoids calculating demand only from days when an item sold.\par
+
+Let y$_t$ be the number of units of an item sold on date t. For a target date d, the forecast $\hat{y}$\_d is the mean of y$_t$ over earlier dates t that have the same weekday as d. The seven day item forecast is the sum of the seven daily estimates. Since it is an expected quantity, it may be fractional. The app presents it as an estimate. Collected orders count as sales. Rejected, canceled, and uncollected orders do not count as sales.\par
+
+The server evaluates forecasts with a walk forward procedure over the most recent fifty six calendar days. A target day is predicted only after at least two earlier matching weekdays are available. Mean absolute error is MAE = mean(|y $-$ $\hat{y}$|), measured in units. Mean absolute percentage error is MAPE = mean(|y $-$ $\hat{y}$| / y) $\times$ 100. MAPE is calculated only for days with nonzero actual sales because percentage error is undefined when actual sales are zero. The app reports the full sample count and the nonzero sample count used for MAPE.\par
+
+The application adds a seven day moving average and an XGBoost style second order tree booster. The booster uses item sales at lags of one, seven, fourteen, and twenty one days, together with weekday. It trains a separate model for each menu item and requires at least seventy observed calendar days. Candidate and same weekday baseline MAE are calculated on matched chronological holdout dates; RMSE is also reported for the boosted model. The seven day forecast uses the booster when history permits and otherwise falls back to the moving average. This custom JavaScript implementation follows regularized second order tree boosting principles; it is not the official XGBoost package. Recent retail research compares forecasting methods and evaluation metrics, including transformer forecasts against seasonal baselines [4], [5].\par
+
+\begin{table}[t]
+
+\caption{EXAMPLE SALES SCORE CALCULATIONS}
+
+\label{tab:demand-example}
+
+\centering
+
+\footnotesize
+
+\setlength{\tabcolsep}{2.5pt}
+
+\renewcommand{\arraystretch}{1.04}
+
+\begin{tabularx}{\columnwidth}{|p{0.58in}|X|X|X|X|}
+
+\hline
+
+\textbf{Day} & \textbf{Actual units} & \textbf{Forecast units} & \textbf{Absolute error} & \textbf{Percentage error} \\ \hline
+
+Monday & 10 & 8 & 2 & 20.0\% \\ \hline
+
+Tuesday & 0 & 2 & 2 & Not included \\ \hline
+
+Wednesday & 5 & 6 & 1 & 20.0\% \\ \hline
+
+Thursday & 12 & 10 & 2 & 16.7\% \\ \hline
+
+MAE & N/A & N/A & 1.75 units & N/A \\ \hline
+
+MAPE & N/A & N/A & N/A & 18.9\% \\ \hline
+
+\end{tabularx}
+
+\end{table}
+
+Example calculation: MAE = 7 / 4 = 1.75 units. MAPE = (20.0 + 20.0 + 16.7) / 3 = 18.9\%. The zero sales day is excluded from MAPE.\par
+
+\section{Trust Score Validation}
+
+The trust score shown in the app is a deterministic summary of a student's order, cancellation, and collection history. It is not trained from data. To examine whether the score is associated with an observable outcome, the app records the score when an order is placed and later labels the resolved order as collected or not collected. Resolved outcomes include collection, rejection, cancellation, and missed pickup. Rejection is treated as a non collection outcome, although the vendor made that decision.\par
+
+The dashboard retains Pearson correlation and completion rates across score ranges of zero to fifty nine, sixty to seventy nine, eighty to eighty nine, and ninety to one hundred. It also fits a Logistic Regression model using the trust score saved at placement to estimate collection probability. A chronological 80/20 split reports area under the receiver operating characteristic curve (AUC) and Brier score, with at least forty resolved orders required for interpretation. Rejections, cancellations, and missed pickups are non collection labels, so the model reflects merchant decisions as well as customer actions.\par
+
+Correlation does not prove that the score caused an outcome or that the score is fair. Orders from one student are not independent, vendor rejection patterns may vary, and the score is itself based on past outcomes. Small samples are marked exploratory, and the dashboard warns when fewer than thirty resolved orders are available. A fuller analysis should report uncertainty intervals and compare results by shop. The score can inform a vendor's decision, but should not replace individual judgment. Fairness research emphasizes evaluating algorithmic outputs against relevant outcomes and protected attributes [6].\par
+
+\section{Re Purchase Prediction}
+
+The baseline estimates whether a student will place another collected food order in the next thirty days. It predicts a return after at least two collected orders in the prior thirty days, or one collected order in the prior seven days. The advanced candidate is an RFM Logistic Regression using recency, frequency in the prior thirty and ninety days, and the logarithm of order value. Only collected food orders are used to define the RFM history and return outcome; print jobs, rejected orders, cancellations, and missed pickups are excluded.\par
+
+The RFM classifier is evaluated with a chronological training and holdout split. Training labels must have a complete thirty day outcome window before the first holdout cutoff, leaving a temporal gap that prevents future outcomes from entering training. Precision, recall, F1, and AUC are reported alongside the frequency and recency rule on the same held out customer cutoffs. The rule baseline is also compared with a majority class baseline learned only from outcomes available before each historical cutoff. If the classifier lacks at least forty training examples and ten holdout examples, the live prediction falls back to the rule. Recent repurchase research uses transaction history and recency, frequency, and monetary behavior to estimate future activity [7], [8].\par
+
+The RFM model is a compact classifier rather than evidence of general customer behavior. Students may return because of shop location, menu, price, schedules, or temporary factors that are not included. The most recent thirty days cannot yet be evaluated because their outcome window is incomplete. Repeated cutoffs for one student are correlated and should not be treated as independent observations.\par
+
+\begin{table}[t]
+
+\caption{EXAMPLE RE PURCHASE SCORE DATA}
+
+\label{tab:repeat-example}
+
+\centering
+
+\footnotesize
+
+\setlength{\tabcolsep}{2.5pt}
+
+\renewcommand{\arraystretch}{1.04}
+
+\begin{tabularx}{\columnwidth}{|p{0.78in}|X|X|}
+
+\hline
+
+\textbf{Metric} & \textbf{Value or equation} & \textbf{Value} \\ \hline
+
+True positives & 18 & 36.0\% of sample \\ \hline
+
+False positives & 7 & 14.0\% of sample \\ \hline
+
+False negatives & 5 & 10.0\% of sample \\ \hline
+
+True negatives & 20 & 40.0\% of sample \\ \hline
+
+Precision & 18 / (18 + 7) & 72.0\% \\ \hline
+
+Recall & 18 / (18 + 5) & 78.3\% \\ \hline
+
+F1 score & 2 $\times$ 0.72 $\times$ 0.783 / (0.72 + 0.783) & 75.0\% \\ \hline
+
+Total & 50 & 100.0\% \\ \hline
+
+\end{tabularx}
+
+\end{table}
+
+Example data is shown only to illustrate metric calculations. It does not describe Campus Vendors users.\par
+
+\section{Understanding Example Data}
+
+In the waiting time example, an MAE of four minutes means predictions differed from actual ready times by four minutes on average across the three orders. It does not mean every prediction was four minutes away. In the sales example, MAPE includes percentage errors only for days with sales, so the zero sales day is reported separately. In the repurchase example, precision shows what proportion of predicted returners did return. Recall shows what proportion of actual returners were identified by the rule.\par
+
+These examples explain how metrics are calculated, but they do not show model reliability. A proper evaluation should report the number of eligible data points, the period covered, and a baseline beside each score. The relationship between trust scores and order collection should also be analysed separately because correlation does not establish causation.\par
+
+\section{Item Recommendation Model}
+
+The app home screen shows up to three in stock items from open shops. A student's order history contributes a personal order frequency score. A small recency bonus favors items ordered recently. For items a student has not ordered, campus popularity provides a fallback. The baseline score is S$_i$ = 3F$_i$ + ln(1 + P$_i$) + B$_i$, where F$_i$ is the student's collected quantity for item i, P$_i$ is the campus collected quantity, and B$_i$ is a recency bonus between zero and one. The upgraded hybrid score adds 2C$_i$, where C$_i$ is the sum of cosine similarities for other users who ordered item i. The personal score receives greater weight so that frequently selected items can rank above generally popular items.\par
+
+The hybrid ranking combines personal frequency, recency, and campus popularity, then adds a user item collaborative filtering score based on cosine similarity between collected order histories. Items already ordered by the student, out of stock items, and items from closed shops are excluded. The app labels recommendations based on personal history, similar customers, or campus popularity. A cold start student continues to receive popularity based suggestions. The evaluation compares collaborative filtering and popularity on each student's same chronological held out order.\par
+
+The evaluation uses a leave last collected food order out procedure for each student with at least two eligible orders. The latest order is withheld, and all candidate scores use transactions earlier than that order. Precision at three is the fraction of shown items present in the held out order. Recall at three is the fraction of distinct held out items recovered. The application reports the evaluated student count and both metrics for popularity and collaborative filtering. These offline scores do not measure views, clicks, or purchases caused by a recommendation.\par
+
+This is an offline approximation. A customer may have ordered for someone else, and the next order is only one signal of preference. The evaluation does not measure whether students viewed, clicked, or purchased recommended items. Future work should study recommendation visibility and actual ordering with suitable consent, while retaining non personalized browsing. Recommender surveys describe hybrid methods and ranking metrics [9]. Applied recommender research reports precision and recall alongside human evaluation [10]. Offline ranking should account for time and avoid information leakage, as discussed in [11] and [12]. A recent review of recommender evaluation reports that offline experiments and a narrow set of accuracy metrics remain common, while beyond accuracy qualities receive less attention [19].\par
+
+\section{Evaluation Plan}
+
+A responsible evaluation should first collect transactions from approved test shops and then from participating merchants with notice and consent. Each prediction must be logged with its prediction time, model version, input window, predicted value, and eventual outcome. Queue and demand evaluations should use chronological partitions. Randomly mixing future orders into training would make performance look better than a model could achieve in real use. This risk has been documented in recent recommender evaluation research [11], [12].\par
+
+Before making an accuracy claim, report the observation period, eligible record count, excluded record count, missing timestamp count, and metric definition. For queue estimates, report MAE in minutes and the number of orders with queue snapshots. For demand, report MAE in units and MAPE with the count of nonzero demand observations. For repeat prediction, report precision, recall, F1, and AUC for the RFM classifier and its frequency rule on matched holdout examples. For item suggestions, report Precision at three and Recall at three for popularity and collaborative filtering on the same held out students. For trust validation, report the score completion correlation, group sizes, and the limits of the observational design.\par
+
+No measured accuracy numbers are presented in this paper. A synthetic software validation confirmed that model outputs and sparse history fallbacks execute, but those generated records do not estimate performance on campus transactions and are not included as research results. The deployed service exposes public shop data but restricts merchant order analytics; the real transaction data could not be audited in this validation run. Queue evaluation requires queue snapshots and explicit ready timestamps. Demand evaluation requires sufficient daily history. The application marks limited data and uses its configured fallback where required.\par
+
+\section{Research Questions And Measurement Plan}
+
+The evaluation is organized around five questions. First, how close are queue estimates to observed ready times when only earlier orders are available? Second, how accurately does the same weekday baseline estimate item demand over the next seven days? Third, how is the trust score associated with collection outcomes, and how do those outcomes vary across score bands? Fourth, does the frequency and recency rule identify customers who return within thirty days more effectively than the majority class baseline? Fifth, how often do the top three popularity suggestions overlap with items in a customer's held out order? These questions distinguish predictive performance from descriptive association.\par
+
+For each historical prediction, the training window must end before the outcome being predicted. Queue estimates use orders in chronological order within the shop. Demand validation walks through recent calendar dates and requires earlier examples from the same weekday. Repeat purchase evaluation uses weekly cutoffs and a complete thirty day outcome window. Recommendation evaluation hides the latest collected food order and calculates popularity only from transactions that precede that order. These rules prevent later transactions from leaking into earlier predictions.\par
+
+Each result should be accompanied by its denominator. Queue reporting includes the number of service time samples and eligible validation orders. Demand reporting includes the number of evaluated item days and the smaller count of nonzero days used for MAPE. Trust reporting includes resolved order counts in each score band. Repeat purchase reporting includes customer cutoff examples and the majority baseline. Recommendation reporting includes the number of students with enough order history. Repeated observations from one student or shop should not be treated as fully independent.\par
+
+The current implementation reports point metrics. A research analysis can add uncertainty intervals by resampling shops for queue and demand estimates and students for repeat purchase and recommendation results. Comparisons should use the same dates and eligible records for every candidate method. A more complex method should be retained only if it improves a relevant metric without increasing missing predictions or making results difficult for vendors to interpret. Offline recommender evaluation must also avoid future information and popularity leakage [11], [12].\par
+
+\begin{table}[t]
+
+\caption{EVALUATION PROTOCOL BY MODEL}
+
+\label{tab:evaluation-protocol}
+
+\centering
+
+\footnotesize
+
+\setlength{\tabcolsep}{2.5pt}
+
+\renewcommand{\arraystretch}{1.04}
+
+\begin{tabularx}{\columnwidth}{|p{0.58in}|X|X|X|X|}
+
+\hline
+
+\textbf{Model} & \textbf{Prediction unit} & \textbf{Validation design} & \textbf{Metric and comparison} & \textbf{History condition} \\ \hline
+
+Waiting time & One collected order at one shop & Earlier orders only & MAE in minutes; compare with shop service time fallback & At least 3 earlier eligible orders \\ \hline
+
+Sales prediction & Item on a local calendar date & Walk forward over up to 56 recent days & MAE and MAPE on nonzero sales days & At least 2 earlier matching weekdays \\ \hline
+
+Trust score & Resolved order & Score stored at placement, later status label & Pearson correlation and collection rate by band & Under 30 resolved orders is exploratory \\ \hline
+
+Repurchase & Customer at a weekly cutoff & Prior 30 day history and next 30 day outcome & Precision, recall, F1, and majority baseline F1 & Full 30 day outcome window \\ \hline
+
+Recommendation & Student latest collected food order & Leave latest order out; earlier popularity only & Precision at 3 and Recall at 3 & At least 2 orders; under 20 students is exploratory \\ \hline
+
+\end{tabularx}
+
+\end{table}
+
+This protocol describes the implemented baselines and experimental candidates. It does not report measured live transaction accuracy.\par
+
+\section{Limitations And Ethical Considerations}
+
+The models rely on transaction data collected for ordering, not on a controlled experiment. Missing status changes, incorrect queue counters, duplicate orders, menu changes, and merchant downtime can distort results. A single campus provides limited evidence for use at other institutions. These baselines should be described as prototype analytics until evaluated over a meaningful period and against alternatives.\par
+
+The trust score can affect how a vendor views a student, so its presentation should be transparent and open to review. The correlation panel is for understanding the score, not for justifying automatic access restrictions. Customer predictions should be used for aggregate planning and optional recommendations, not to change prices or eligibility. Reports should not publish identifiable order histories. Any evaluation that includes human participants should follow the institution's project and research approval requirements. Recent surveys of recommender fairness likewise emphasize that fairness needs context specific definitions and explicit evaluation [20], [21].\par
+
+\section{Operational Monitoring And Model Use}
+
+Before using analytics for routine planning, the team should check whether the input events are complete. Missing queue snapshots reduce the number of eligible queue examples. Missing or late status transitions affect ready time and completion labels. Menu identifiers that change over time can split the history for one item. A shop that pauses operation may have long gaps that should not be interpreted as zero demand without checking whether it was open. These checks should be recorded with the reporting period.\par
+
+The application evaluates its baselines and experimental candidates against available historical orders when merchant analytics are refreshed. It does not persist trained model artifacts, maintain model versions, or continuously update thresholds from measured performance. Limited history is shown when sample counts fall below configured levels. If the queue estimate uses a fallback, the interface should identify it as a configured service time rather than a data based estimate. Merchants should see the sample count beside a metric and distinguish a missing result from a score of zero.\par
+
+For a later deployment study, error trends can be reviewed by shop and by calendar period. A rise in queue error may indicate stale waiting list counts, changes in staffing, or a different preparation process. A change in demand error may follow menu updates or campus events. A rise or fall in trust score completion rates should prompt a review of the resolved order mix, especially vendor rejections. Recommendations should remain optional, with normal shop browsing available. These checks support monitoring without treating a score as an automatic decision.\par
+
+\begin{table}[t]
+
+\caption{HISTORY FLAGS AND USER INTERPRETATION}
+
+\label{tab:monitoring-thresholds}
+
+\centering
+
+\footnotesize
+
+\setlength{\tabcolsep}{2.5pt}
+
+\renewcommand{\arraystretch}{1.04}
+
+\begin{tabularx}{\columnwidth}{|p{0.78in}|X|X|}
+
+\hline
+
+\textbf{Model} & \textbf{Current history flag} & \textbf{Interpretation for the user} \\ \hline
+
+Waiting time & Fewer than 5 service time samples & Limited history; use the configured shop service time when no sample exists \\ \hline
+
+Sales prediction & Fewer than 14 calendar dates & Limited history for weekday comparisons \\ \hline
+
+Trust score & Fewer than 30 resolved orders & Exploratory association only \\ \hline
+
+Repurchase & Fewer than 30 evaluated customer examples & Limited history for the reported metrics \\ \hline
+
+Recommendation & Fewer than 20 evaluated students & Exploratory ranking result \\ \hline
+
+\end{tabularx}
+
+\end{table}
+
+These thresholds label the amount of history. They are not guarantees of prediction quality.\par
+
+\section{Validity, Data Quality, And Robustness}
+
+The reported metrics depend on how the application records orders. A ready time may be missing when a merchant updates an order late. A queue count may be entered before or after new orders arrive. Item names can change while an item identifier remains stable, or a new identifier can be created for the same product. Each case changes which records qualify for analysis. Before calculating results, a data audit should count missing timestamps, missing queue snapshots, duplicate order identifiers, and unresolved order statuses.\par
+
+The unit of analysis also affects uncertainty. Forty orders from one busy shop do not represent forty independent shops. Repeated weekly cutoffs for the same student share much of their history. The initial dashboard can report sample counts, but a formal study should calculate uncertainty at the shop level for queue and demand analyses and at the student level for repeat purchase and recommendation analyses. If there are too few shops or students for stable intervals, the result should remain descriptive.\par
+
+Several sensitivity checks can test whether a conclusion depends on one implementation choice. Queue estimates can be recalculated with the median and mean service time per queue position, and with alternative recent history windows. Demand can be compared with a recent moving average while keeping the same forecast dates. Repeat purchase can be recalculated with a shorter and longer return window. Recommendation results can be compared with campus popularity alone and with the personal history weight reduced. These are proposed research analyses, not additional models currently deployed in the app.\par
+
+A useful comparison must preserve identical eligible records and chronological cutoffs. For each candidate, the report should state the number of predictions that could not be produced, not just its error among successful predictions. Otherwise a method that abstains on difficult cases may appear stronger than one that reports for every case. Where multiple candidates are compared, paired differences on the same forecast dates or orders are more informative than comparing separate overall averages. Any added model should be retained only when its performance improvement is repeatable and useful to merchants.\par
+
+\begin{table}[t]
+
+\caption{ROBUSTNESS CHECKS FOR THE PROPOSED STUDY}
+
+\label{tab:robustness-checks}
+
+\centering
+
+\footnotesize
+
+\setlength{\tabcolsep}{2.5pt}
+
+\renewcommand{\arraystretch}{1.04}
+
+\begin{tabularx}{\columnwidth}{|p{0.78in}|X|X|}
+
+\hline
+
+\textbf{Source of uncertainty} & \textbf{Possible effect} & \textbf{Recommended check} \\ \hline
+
+Missing or late order events & Biased preparation times and completion labels & Report missing event counts and compare complete case results \\ \hline
+
+Queue count entry variation & Inaccurate wait estimates & Compare recorded queue with accepted active orders and review large differences \\ \hline
+
+Unequal shop activity & Busy shops dominate pooled metrics & Report shop level results and resample shops for uncertainty intervals \\ \hline
+
+Model setting choices & Conclusions may depend on selected window or threshold & Repeat evaluation across predeclared settings using the same dates \\ \hline
+
+Changing menus or shop schedules & Demand history may split or include closed days & Track item identifiers and exclude dates when a shop was closed \\ \hline
+
+\end{tabularx}
+
+\end{table}
+
+This table proposes validation checks. It does not describe results already measured in the project.\par
+
+\section{Proposed Campus Field Study}
+
+The field study should begin with a data readiness period rather than immediately comparing algorithms. Participating shops would record order placement and status changes consistently for a defined observation window. The research team would document shop opening hours, menu identifier changes, queue updates, and periods when the shop was unavailable. This period establishes whether the database contains enough complete examples to evaluate each question. A study protocol should specify the start date, end date, eligibility rules, and handling of missing events before the results are examined.\par
+
+The first evaluation stage would use historical transactions in a chronological walk forward design. For each prediction date, the baseline would use only records that occurred earlier. Queue estimates would be compared with the configured service time fallback and, if the sample permits, a regression model using queue count, order size, and time of day. Demand would compare the same weekday mean with a recent moving average and one tree based method. Repeat purchase would compare the frequency and recency rule with a majority class baseline and a classifier. Recommendations would compare the deployed hybrid ranking with campus popularity alone. All candidate models would share the same eligible records and evaluation cutoffs.\par
+
+Metrics should be interpreted with operational costs in view. A queue estimate that is too low may cause a student to arrive before an order is ready, while an estimate that is too high may discourage an order. In addition to MAE, a later study could report the mean signed error to reveal systematic underestimation or overestimation. Demand forecasts can report MAE and MAPE, alongside the count of item days with zero sales. Repeat purchase results should show precision and recall separately because false reminders and missed returning customers have different costs. Recommendation precision and recall at three should be paired with a record of whether each suggested item was in stock when it was shown.\par
+
+The trust score analysis requires special care because its outcome is influenced by both customer and merchant actions. A rejected order cannot be interpreted as evidence of customer unreliability. A primary analysis should therefore report collection outcomes separately for customer cancellations, missed pickups, merchant rejections, and completed orders, where these statuses are available. Any association should be described as observational. If sample sizes allow, the analysis can be repeated after excluding vendor rejected orders, then compared with the all resolved order result. The score should not be used to set prices, block customers, or automate access decisions in this research study.\par
+
+At the end of the study, each result should include the observation period, eligible sample count, missing record count, baseline definition, and uncertainty estimate. The analysis should first report aggregate results, then show variation across shops without identifying individual students. A metric should not be described as improved unless the candidate and baseline were evaluated on matched examples and the difference is large enough to matter operationally. This staged design keeps model claims proportional to the evidence collected from the campus service.\par
+
+\begin{table}[t]
+
+\caption{PROPOSED STUDY STAGES AND OUTPUTS}
+
+\label{tab:field-study}
+
+\centering
+
+\footnotesize
+
+\setlength{\tabcolsep}{2.5pt}
+
+\renewcommand{\arraystretch}{1.04}
+
+\begin{tabularx}{\columnwidth}{|p{0.58in}|X|X|X|}
+
+\hline
+
+\textbf{Stage} & \textbf{Evidence collected} & \textbf{Analysis output} & \textbf{Decision rule} \\ \hline
+
+Readiness & Order event completeness, shop hours, item changes & Eligible record counts and missing event summary & Proceed only when required fields are consistently recorded \\ \hline
+
+Baseline evaluation & Chronological order and sales histories & MAE, MAPE, precision, recall, F1, and ranking scores & Compare candidates on matched dates or customers \\ \hline
+
+Sensitivity analysis & Alternative windows and status filters & Metric changes and uncertainty intervals & Retain only stable and useful improvements \\ \hline
+
+Operational review & Merchant feedback and customer experience & Interpretability, usefulness, and error cases & Keep analytics advisory and disclose limited history \\ \hline
+
+\end{tabularx}
+
+\end{table}
+
+This sequence is a proposed evaluation plan and does not imply that these study stages have already been completed.\par
+
+\section{Conclusion}
+
+Campus Vendors now pairs five transparent analytics baselines with experimental candidates for queue time, item demand, trust score validation, repeat customer likelihood, and recommendations. The dashboard reports sample counts and marks limited history. Synthetic validation confirmed that the model paths execute, but it does not establish predictive accuracy on real transactions. A live data evaluation remains necessary. Future research should compare the candidates and baselines on matched chronological samples, report uncertainty and missing data, and protect student identities.\par
+
+\begin{thebibliography}{22}
+
+\bibitem{ref1} E. Chocron, I. Cohen, and P. Feigin, ``Delay prediction for managing multiclass service systems: An investigation of queueing theory and machine learning approaches,'' IEEE Transactions on Engineering Management, vol. 71, pp. 4469-4479, 2024, doi: 10.1109/TEM.2022.3222094.
+
+\bibitem{ref2} K. Kang, S. Doroudi, and M. Delasay, ``Prioritization in the presence of self-ordering opportunities in omnichannel services,'' Production and Operations Management, vol. 33, no. 3, pp. 737-756, 2024, doi: 10.1177/10591478241231874.
+
+\bibitem{ref3} E. Yal\c{c}inkaya and O. A. H\i{}z\i{}ro\u{g}lu, ``A comparative analysis of machine learning models for time prediction in food delivery operations,'' Artificial Intelligence Theory and Applications, vol. 4, no. 1, pp. 43-56, 2024.
+
+\bibitem{ref4} W. M. Almeida and C. P. Veiga, ``Does demand forecasting matter to retailing?'' Journal of Marketing Analytics, vol. 11, no. 2, pp. 219-232, 2023, doi: 10.1057/s41270-022-00162-x.
+
+\bibitem{ref5} J. M. Oliveira and P. Ramos, ``Evaluating the effectiveness of time series transformers for demand forecasting in retail,'' Mathematics, vol. 12, no. 17, Art. no. 2728, 2024, doi: 10.3390/math12172728.
+
+\bibitem{ref6} Y. Suk and K. T. Han, ``A psychometric framework for evaluating fairness in algorithmic decision making: Differential algorithmic functioning,'' Journal of Educational and Behavioral Statistics, vol. 49, no. 2, pp. 151-172, 2024, doi: 10.3102/10769986231171711.
+
+\bibitem{ref7} R. Verma, D. Rathor, S. Kumar, M. Mishra, and M. Baranwal, ``Enhancing customer repurchase prediction: Integrating classification algorithms with RFM analysis for precision and actionable insights,'' IIMB Management Review, vol. 37, no. 2, Art. no. 100574, 2025, doi: 10.1016/j.iimb.2025.100574.
+
+\bibitem{ref8} M. Sun, ``Prediction method of consumer repeat purchase behaviour in e-commerce environment,'' International Journal of Web Based Communities, vol. 19, no. 4, pp. 267-278, 2023, doi: 10.1504/IJWBC.2023.134868.
+
+\bibitem{ref9} Z. Zhang, B. G. Patra, A. Yaseen, et al., ``Scholarly recommendation systems: A literature survey,'' Knowledge and Information Systems, vol. 65, pp. 4433-4478, 2023, doi: 10.1007/s10115-023-01901-x.
+
+\bibitem{ref10} L. Almonte, E. Guerra, I. Cantador, et al., ``Engineering recommender systems for modelling languages: Concept, tool and evaluation,'' Empirical Software Engineering, vol. 29, Art. no. 102, 2024, doi: 10.1007/s10664-024-10483-3.
+
+\bibitem{ref11} B. Hidasi and A. T. Czapp, ``Widespread flaws in offline evaluation of recommender systems,'' in Proceedings of the 17th ACM Conference on Recommender Systems, 2023, pp. 848-855, doi: 10.1145/3604915.3608839.
+
+\bibitem{ref12} P. Kasalick\'{y}, R. Alves, and P. Kordik, ``Bridging offline-online evaluation with a time-dependent and popularity bias-free offline metric for recommenders,'' in Proceedings of the 2nd Edition of EvalRS: A Rounded Evaluation of Recommender Systems, 2023.
+
+\bibitem{ref13} C. Vercellino, A. Scionti, G. Varavallo, P. Viviani, G. Vitali, and O. Terzo, ``A machine learning approach for an HPC use case: The jobs queuing time prediction,'' Future Generation Computer Systems, vol. 143, pp. 215–230, 2023, doi: 10.1016/j.future.2023.01.020.
+
+\bibitem{ref14} D. Hu, W. Deng, Z. Jiang, and Y. Shi, ``A study on predicting key times in the takeout system's order fulfillment process,'' Systems, vol. 13, no. 6, Art. no. 457, 2025, doi: 10.3390/systems13060457.
+
+\bibitem{ref15} Y. Li, N. Zhao, and Z. Zhang, ``Prediction of average queue time in multi server tandem queueing systems,'' Journal of Shandong University (Natural Science), vol. 59, no. 1, pp. 17–26, 2024, doi: 10.6040/j.issn.1671-9352.4.2022.8254.
+
+\bibitem{ref16} N. Kheawpeam and S. Sinthupinyo, ``Demand forecasting using machine learning to manage product inventory for multi channel retailing store,'' in Proc. 2023 IEEE International Conference on Omni layer Intelligent Systems (COINS), 2023, doi: 10.1109/COINS57856.2023.10189241.
+
+\bibitem{ref17} S. Mejía and J. Aguilar, ``A demand forecasting system of product categories defined by their time series using a hybrid approach of ensemble learning with feature engineering,'' Computing, vol. 106, no. 12, pp. 3945–3965, 2024, doi: 10.1007/s00607-024-01320-y.
+
+\bibitem{ref18} J. Wu, H. Liu, X. Yao, and L. Zhang, ``Unveiling consumer preferences: A two stage deep learning approach to enhance accuracy in multi channel retail sales forecasting,'' Expert Systems with Applications, vol. 257, Art. no. 125066, 2024, doi: 10.1016/j.eswa.2024.125066.
+
+\bibitem{ref19} C. Bauer, E. Zangerle, and A. Said, ``Exploring the landscape of recommender systems evaluation: Practices and perspectives,'' ACM Transactions on Recommender Systems, vol. 2, no. 1, Art. no. 11, 2024, doi: 10.1145/3629170.
+
+\bibitem{ref20} B. Vassøy and H. Langseth, ``Consumer side fairness in recommender systems: A systematic survey of methods and evaluation,'' Artificial Intelligence Review, vol. 57, Art. no. 101, 2024, doi: 10.1007/s10462-023-10663-5.
+
+\bibitem{ref21} Y. Wu, J. Cao, and G. Xu, ``Fairness in recommender systems: Evaluation approaches and assurance strategies,'' ACM Transactions on Knowledge Discovery from Data, vol. 18, no. 1, Art. no. 10, 2024, doi: 10.1145/3604558.
+
+\bibitem{ref22} E. Kuric, A. Puskas, P. Demcak, and D. Mensatorisova, ``Effect of low level interaction data in repeat purchase prediction task,'' International Journal of Human–Computer Interaction, vol. 40, no. 10, pp. 2515–2533, 2024, doi: 10.1080/10447318.2023.2175973.
+
+\end{thebibliography}
+
+\end{document}

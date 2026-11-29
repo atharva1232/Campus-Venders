@@ -33,7 +33,7 @@ async function connect() {
   const db = client.db(process.env.MONGODB_DB || "campus_vendors");
   for (const [k, name] of Object.entries({
     students: "students", blockedEmails: "blocked_emails", loginCodes: "login_codes", sessions: "sessions",
-    vendors: "vendors", vendorApplications: "vendor_applications", orders: "orders", printFiles: "print_files", noShows: "no_shows", feedback: "feedback", counters: "counters", loginEvents: "login_events", rateLimits: "mobile_rate_limits",
+    vendors: "vendors", vendorApplications: "vendor_applications", vendorAdminActions: "vendor_admin_actions", vendorDeletions: "vendor_deletions", orders: "orders", printFiles: "print_files", noShows: "no_shows", feedback: "feedback", counters: "counters", loginEvents: "login_events", rateLimits: "mobile_rate_limits",
   })) col[k] = db.collection(name);
 
   await col.students.createIndex({ email: 1 }, { unique: true });
@@ -44,6 +44,7 @@ async function connect() {
   await col.vendorApplications.createIndex({ status: 1, createdAt: 1 });
   await col.vendorApplications.createIndex({ "data.nameKey": 1 }, { unique: true, partialFilterExpression: { status: "pending" } });
   await col.vendorApplications.createIndex({ reviewExpiresAt: 1 }, { expireAfterSeconds: 0 });
+  await col.vendorAdminActions.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
   await col.rateLimits.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
   await col.loginEvents.createIndex({ ip: 1, createdAt: -1 });
   await col.loginEvents.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
@@ -84,6 +85,7 @@ async function seed() {
   const sandbox = { window: { SEED_VENDORS: [] } };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "js", "data.js"), "utf8"), sandbox);
   for (const v of sandbox.window.SEED_VENDORS) {
+    if (await col.vendorDeletions.findOne({ _id: v.id })) continue;
     await col.vendors.updateOne(
       { _id: v.id },
       { $setOnInsert: { _id: v.id, nameKey: nameKey(v.name), pincode: String(v.pincode || "560059"), phone: String(v.phone || ""),

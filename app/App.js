@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, BackHandler, Keyboard, KeyboardAvoidingView, Linking, Platform, Pressable, Text, View } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { ActivityIndicator, Alert, AppState, BackHandler, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, Text, View } from 'react-native';
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { isRunningInExpoGo } from 'expo';
 import { Explore, ShopDetails } from './directory';
 import { About, Account, Merchant, Orders } from './flows';
@@ -24,7 +24,6 @@ const TABS = [
   { label: 'Explore', icon: 'compass' },
   { label: 'Orders', icon: 'receipt' },
   { label: 'Shop', icon: 'storefront' },
-  { label: 'Account', icon: 'person' },
   { label: 'About', icon: 'information-circle' },
 ];
 const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2 });
@@ -45,8 +44,10 @@ export default function App() {
 }
 
 function CampusVendors() {
-  const [token,setToken]=useState(null), [me,setMe]=useState(null), [shops,setShops]=useState([]), [orders,setOrders]=useState([]), [cart,setCart]=useState([]);
+  const insets = useSafeAreaInsets();
+  const [token,setToken]=useState(null), [me,setMe]=useState(null), [shops,setShops]=useState([]), [orders,setOrders]=useState([]), [cart,setCart]=useState([]), [recommendationData,setRecommendationData]=useState(null), [vendorAnalytics,setVendorAnalytics]=useState(null);
   const [tab, setTab] = useState('Home');
+  const [accountPanelOpen, setAccountPanelOpen] = useState(false);
   const [language, setLanguage] = useState('en');
   const [guestPage, setGuestPage] = useState('Welcome');
   const [restoringSession, setRestoringSession] = useState(true);
@@ -95,6 +96,7 @@ function CampusVendors() {
     setShops(nextShops);
     setMe(data.me || null);
     setOrders(normalize(data.myOrders));
+    setRecommendationData(data.recommendationData || null);
     if (studentToken && studentToken === token && !data.me) {
       await storage.remove('student-token');
       setToken(null);
@@ -107,6 +109,7 @@ function CampusVendors() {
     if (merchantToken && data.vendorId) {
       setVendor(nextShops.find(shop => shop.id === data.vendorId) || { id: data.vendorId });
       setVendorOrders(normalize(data.vendorOrders));
+      setVendorAnalytics(data.vendorAnalytics || null);
     }
     return data;
   }, [request, token]);
@@ -191,12 +194,13 @@ function CampusVendors() {
   }
   function buyAgain(shop, item) {
     if (!shop || !item) return;
-    setSelected(shop);
+    const fullShop = shops.find(entry => entry.id === shop.id) || shop;
+    setSelected(fullShop);
     setPrintFile(null);
     setCart(previous => {
-      const existing = previous.find(entry => entry.id === item.id && entry.vendorId === shop.id);
-      if (existing) return previous.map(entry => entry.id === item.id && entry.vendorId === shop.id ? { ...entry, qty: Math.min(50, entry.qty + 1) } : entry);
-      return [...previous, { ...item, vendorId: shop.id, qty: 1 }];
+      const existing = previous.find(entry => entry.id === item.id && entry.vendorId === fullShop.id);
+      if (existing) return previous.map(entry => entry.id === item.id && entry.vendorId === fullShop.id ? { ...entry, qty: Math.min(50, entry.qty + 1) } : entry);
+      return [...previous, { ...item, vendorId: fullShop.id, qty: 1 }];
     });
   }
   async function sendCode(){try{setBusy(true);const d=await request('/api/mobile/auth/send-code','POST',{email:email.trim().toLowerCase(),...(authView==='signup'?{details:{name,cls,phone}}:{})},null);setDevCode(d.devCode||'');setCodeSent(true);setError('');}catch(e){setError(e.message)}finally{setBusy(false)}}
@@ -341,7 +345,7 @@ function CampusVendors() {
     setMerchantCode(null);
     setError('');
   }
-  async function vendorRefresh(){try{const d=await request('/api/sync');setShops(normalize(d.vendors));setVendorOrders(normalize(d.vendorOrders));setVendor(d.vendors?.find(x=>x.id===d.vendorId)||vendor)}catch(e){setError(e.message)}}
+  async function vendorRefresh(){try{const d=await request('/api/sync');setShops(normalize(d.vendors));setVendorOrders(normalize(d.vendorOrders));setVendor(d.vendors?.find(x=>x.id===d.vendorId)||vendor);setVendorAnalytics(d.vendorAnalytics||null)}catch(e){setError(e.message)}}
   async function vendorAssistant(text) {
     const result = await request('/api/mobile/vendor/assistant', 'POST', { text, language }, null, vendorToken);
     if (result.reply) {
@@ -420,7 +424,7 @@ function CampusVendors() {
         : 'The reviewer has been emailed. Your shop will appear after approval.';
       Alert.alert('Application received', message);
       setForm({});
-      if (token) goTo('Account');
+      if (token) setAccountPanelOpen(true);
       else openGuestPage('Welcome');
     } catch (err) {
       Alert.alert('Application failed', err.message);
@@ -429,12 +433,18 @@ function CampusVendors() {
     }
   }
   function goTo(nextTab) {
+    if (nextTab === 'Account') {
+      setAccountPanelOpen(true);
+      return;
+    }
+    setAccountPanelOpen(false);
     setTab(nextTab);
     setSelected(null);
     setMerchantCode(null);
     setError('');
     setGoogleNotice('');
   }
+
 
   function openGuestPage(page) {
     setGuestPage(page);
@@ -587,6 +597,17 @@ function CampusVendors() {
           <View style={S.headerEnd}>
             <Icon name="location-outline" size={16} color={colors.orangeDark} />
             <Text style={S.brandCampus}>RVCE</Text>
+            {token && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Open account"
+                accessibilityState={{ expanded: accountPanelOpen }}
+                onPress={() => setAccountPanelOpen(true)}
+                style={({ pressed }) => [S.accountButton, pressed && { opacity: 0.75 }]}
+              >
+                <Icon name="person" size={19} color={colors.forest} />
+              </Pressable>
+            )}
           </View>
         </View>
 
@@ -606,7 +627,7 @@ function CampusVendors() {
             pickPrintFile={pickPrintFile} submitPrint={submitPrint} submittingOrder={submittingOrder}
           />
         ) : page === 'Home' ? (
-          <Home me={me} orders={orders} shops={shops} browse={browse} goOrders={() => goTo('Orders')} onBuyAgain={buyAgain} language={language} setLanguage={value => { setLanguage(value); storage.set('app-language', value).catch(() => {}); }} />
+          <Home me={me} orders={orders} shops={shops} recommendations={recommendationData} browse={browse} goOrders={() => goTo('Orders')} onBuyAgain={buyAgain} language={language} setLanguage={value => { setLanguage(value); storage.set('app-language', value).catch(() => {}); }} />
         ) : page === 'Explore' ? (
           <Explore
             shops={shops} visible={visible} category={category} categories={categories}
@@ -616,12 +637,12 @@ function CampusVendors() {
           />
         ) : page === 'Orders' ? (
           <Orders signedIn={!!token} orders={orders} shops={shops} money={money}
-            goAccount={() => goTo('Account')} goExplore={() => browse()}
+            goAccount={() => setAccountPanelOpen(true)} goExplore={() => browse()}
             cancel={cancelOrder} rate={rateOrder}
           />
         ) : page === 'Shop' ? (
           <Merchant
-            vendor={vendor} orders={vendorOrders} form={form} setForm={setForm}
+            vendor={vendor} orders={vendorOrders} analytics={vendorAnalytics} form={form} setForm={setForm}
             busy={busy} error={error} signIn={vendorLogin} apply={applyShop}
             merchantCode={merchantCode} resetMerchantCode={resetMerchantCode}
             money={money} updateShop={updateShop} shopNote={shopNote} setShopNote={setShopNote}
@@ -645,6 +666,56 @@ function CampusVendors() {
             openPrivacy={() => openPrivacyPage('privacy')} deleteAccount={() => openPrivacyPage('delete-account')}
           />
         )}
+
+        <Modal
+          visible={!!token && accountPanelOpen}
+          transparent
+          animationType="fade"
+          statusBarTranslucent
+          onRequestClose={() => setAccountPanelOpen(false)}
+        >
+          <View style={S.accountOverlay}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Close account panel"
+              onPress={() => setAccountPanelOpen(false)}
+              style={S.accountDismiss}
+            />
+            <View style={[S.accountPopover, { top: insets.top + 58 }]}>
+              <View style={S.accountPopoverHeader}>
+                <View style={S.accountAvatar}><Icon name="person" size={19} color={colors.forest} /></View>
+                <View style={S.accountPopoverIdentity}>
+                  <Text style={S.accountPopoverTitle}>Your account</Text>
+                  {!!me?.email && <Text numberOfLines={1} style={S.accountPopoverEmail}>{me.email}</Text>}
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Close account panel"
+                  onPress={() => setAccountPanelOpen(false)}
+                  style={S.accountClose}
+                >
+                  <Icon name="close" size={21} color={colors.muted} />
+                </Pressable>
+              </View>
+              <View style={S.accountPopoverContent}>
+                <Account
+                  me={me} signedIn={!!token} authView={authView} pending={pending}
+                  email={email} code={code} name={name} cls={cls} phone={phone}
+                  setEmail={setEmail} setCode={setCode} setName={setName} setCls={setCls} setPhone={setPhone}
+                  codeSent={codeSent} devCode={devCode} busy={busy} error={error || googleNotice}
+                  toggleAuthView={toggleAuthView} editEmail={editEmail}
+                  submit={pending ? finishProfile : codeSent ? verifyCode : sendCode} resendCode={sendCode}
+                  googleSignIn={startGoogleSignIn}
+                  logout={async () => { setAccountPanelOpen(false); await logout(); }}
+                  openPrivacy={() => { setAccountPanelOpen(false); openPrivacyPage('privacy'); }}
+                  deleteAccount={() => { setAccountPanelOpen(false); openPrivacyPage('delete-account'); }}
+                  hideTitle
+                />
+              </View>
+            </View>
+          </View>
+        </Modal>
+
 
         {token && <View style={S.nav}>
           {TABS.map(({ label, icon }) => {
