@@ -181,6 +181,13 @@ test("recommendation evaluation holds out the latest order with no future data",
 });
 
 /* ---------------- audit & full pipeline on synthetic data ---------------- */
+test("orders recorded with the app-dev field names are understood the same way", () => {
+  const placed = BASE;
+  const r = normalizeOrder({ _id: "m1", vendorId: "s1", studentId: "u1", status: "collected", createdAt: new Date(placed),
+    data: { type: "food", items: [], createdAt: placed, queueAtPlacement: 3, readyAt: placed + 8 * MIN, collectedAt: placed + 12 * MIN, student: { trust: { score: 88 } } } });
+  assert.equal(r.queueAt, 3); assert.equal(r.readyAt, placed + 8 * MIN); assert.equal(r.trustAt, 88);
+  assert.equal(Q.eligible([r])[0].R, 2);
+});
 test("audit counts missing, invalid and duplicate records", () => {
   const rows = [order({ id: "d" }), order({ id: "d" }), order({ ready: null }), order({ queue: -2 }), order({ noAnalytics: true })];
   const a = audit(rows);

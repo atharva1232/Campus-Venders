@@ -37,9 +37,10 @@ function normalizeOrder(o, salt) {
   return {
     id: String(o._id), shop: String(o.vendorId || d.vendorId || ""), student: pseudonym(o.studentId || (d.student && d.student.id), salt),
     type: d.type === "print" ? "print" : "food", status: o.status,
-    placedAt, acceptedAt: toMs(a.acceptedAt), readyAt: toMs(a.readyAt), collectedAt: toMs(a.collectedAt),
-    resolvedAt: toMs(a.collectedAt) ?? toMs(a.rejectedAt) ?? toMs(a.cancelledAt) ?? toMs(a.noShowAt) ?? null,
-    queueAt: num(a.queueAtPlacement), activeAt: num(a.acceptedActiveAtPlacement), trustAt: num(a.trustAtPlacement) ?? trustLegacy ?? null,
+    // field names used by the app-dev analytics (data.queueAtPlacement, data.readyAt, data.collectedAt) are read as fallbacks
+    placedAt, acceptedAt: toMs(a.acceptedAt), readyAt: toMs(a.readyAt) ?? toMs(d.readyAt), collectedAt: toMs(a.collectedAt) ?? toMs(d.collectedAt),
+    resolvedAt: toMs(a.collectedAt) ?? toMs(d.collectedAt) ?? toMs(a.rejectedAt) ?? toMs(a.cancelledAt) ?? toMs(a.noShowAt) ?? null,
+    queueAt: num(a.queueAtPlacement) ?? num(d.queueAtPlacement), activeAt: num(a.acceptedActiveAtPlacement), trustAt: num(a.trustAtPlacement) ?? trustLegacy ?? null,
     items, qty: items.reduce((s, i) => s + i.qty, 0), total: num(d.subtotal) ?? num(d.total) ?? 0,
     pages: p ? num(p.pages) : null, copies: p ? num(p.copies) : null, color: p ? (p.color === "color" ? 1 : 0) : null,
     hasAnalytics: !!o.analytics, synthetic: !!o.synthetic,
