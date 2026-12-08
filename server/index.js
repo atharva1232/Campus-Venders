@@ -228,6 +228,7 @@ const ROOT = path.join(__dirname, "..");
 const noCache = { setHeaders: (res) => res.set("Cache-Control", "no-cache") }; // always load the latest version
 app.use("/css", express.static(path.join(ROOT, "css"), noCache));
 app.use("/js", express.static(path.join(ROOT, "js"), noCache));
+app.use("/assets", express.static(path.join(ROOT, "assets"), { maxAge: "7d" }));
 app.get(["/", "/index.html"], (req, res) => { res.set("Cache-Control", "no-cache"); res.sendFile(path.join(ROOT, "index.html")); });
 app.get("/api/health", (req, res) => res.json({ ok: true, service: "campus-vendors", db: DB.kind, email: process.env.BREVO_API_KEY ? "brevo" : "not set" }));
 app.get("/api/mobile/health", wrap(async (req, res) => {
@@ -1312,7 +1313,8 @@ app.post("/api/vendor/logout", wrap(async (req, res) => {
 }));
 
 /* ---------- mobile privacy and student account deletion ---------- */
-if (MOBILE_ONLY) {
+/* privacy and account deletion pages: used by the app and the website */
+{
   const deleteLimit = limitMobile("delete-account", 8, 60 * minute);
   const deletionPath = "/api/mobile/delete-account";
   const supportEmail = process.env.SUPPORT_EMAIL || ADMIN_EMAIL;

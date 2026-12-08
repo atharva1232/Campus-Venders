@@ -26,7 +26,32 @@
   const waitBadge = (v) => (window.Analytics ? window.Analytics.waitBadge(v.id) : "");
   const avgRating = (v) => (v.ratings && v.ratings.length ? v.ratings.reduce((a, r) => a + r.stars, 0) / v.ratings.length : null);
   const STATUS_LABEL = { open: "Open", busy: "Busy", closed: "Closed" };
-  const ORDER_LABEL = { placed: "Sent to vendor", accepted: "Being prepared", ready: "Ready for pickup", collected: "Collected", rejected: "Declined", no_show: "Not collected" };
+  const ORDER_LABEL = { placed: "Sent to vendor", accepted: "Being prepared", ready: "Ready for pickup", collected: "Collected", rejected: "Declined", no_show: "Missed pickup", cancelled: "Cancelled" };
+  const FEE_PERCENT = { 1: 5, 2: 10, 3: 15 };   // same as the server and the mobile app
+
+  /* ---------- languages (same three as the mobile app) ---------- */
+  const LANGS = [["en", "English"], ["hi", "हिन्दी"], ["kn", "ಕನ್ನಡ"]];
+  const COPY = {
+    en: { hello: "What do you need on campus today?", features: "Made for campus life", services: "Campus services", food: "Order campus favourites", print: "Print without the queue", shops: "Find everyday essentials", lang: "Language", all: "All shops", track: "Track your order", hi: "Hi", home: "Campus home", next: "Your next pickup", token: "Pickup token", view: "View orders", explore: "Explore shops",
+      foodT: "Food & snacks", printT: "Print & Xerox", campusT: "Campus shops", trackD: "Pickup token and live status", foodS: "Discover nearby menus and order ahead", printS: "Send a PDF and collect it when ready", shopsS: "Stationery, snacks, printing, and more",
+      helper: "Talk to your shop helper", helperD: "Speak or type in English. Review and confirm before any shop change is saved.", request: "Your request", speak: "Speak", ask: "Ask helper", confirm: "Confirm and save", discard: "Discard", done: "Done.", eg: "For example: today's sales, menu, or orders" },
+    hi: { hello: "आज कैंपस में आपको क्या चाहिए?", features: "कैंपस जीवन के लिए", services: "कैंपस सेवाएँ", food: "पसंदीदा खाना ऑर्डर करें", print: "लाइन के बिना प्रिंट करें", shops: "ज़रूरी दुकानें खोजें", lang: "भाषा", all: "सभी दुकानें", track: "ऑर्डर ट्रैक करें", hi: "नमस्ते", home: "कैंपस होम", next: "आपका अगला पिकअप", token: "पिकअप टोकन", view: "ऑर्डर देखें", explore: "दुकानें देखें",
+      foodT: "खाना और नाश्ता", printT: "प्रिंट और ज़ेरॉक्स", campusT: "कैंपस की दुकानें", trackD: "पिकअप टोकन और लाइव स्थिति", foodS: "पास के मेन्यू देखें और पहले से ऑर्डर करें", printS: "PDF भेजें और तैयार होने पर लें", shopsS: "स्टेशनरी, नाश्ता, प्रिंटिंग और बहुत कुछ",
+      helper: "आवाज़ से दुकान चलाएँ", helperD: "हिंदी, ಕನ್ನಡ या अंग्रेज़ी में बोलें। बदलाव सेव करने से पहले आपकी पुष्टि ज़रूरी है।", request: "आपका अनुरोध", speak: "बोलें", ask: "पूछें", confirm: "हाँ, सेव करें", discard: "नहीं", done: "हो गया।", eg: "जैसे: आज की बिक्री, मेन्यू या ऑर्डर" },
+    kn: { hello: "ಇಂದು ಕ್ಯಾಂಪಸ್‌ನಲ್ಲಿ ನಿಮಗೆ ಏನು ಬೇಕು?", features: "ಕ್ಯಾಂಪಸ್ ಜೀವನಕ್ಕಾಗಿ", services: "ಕ್ಯಾಂಪಸ್ ಸೇವೆಗಳು", food: "ಇಷ್ಟದ ಆಹಾರ ಆರ್ಡರ್ ಮಾಡಿ", print: "ಸರದಿಯಿಲ್ಲದೆ ಪ್ರಿಂಟ್ ಮಾಡಿ", shops: "ಅಗತ್ಯ ಅಂಗಡಿಗಳನ್ನು ಹುಡುಕಿ", lang: "ಭಾಷೆ", all: "ಎಲ್ಲಾ ಅಂಗಡಿಗಳು", track: "ಆರ್ಡರ್ ಸ್ಥಿತಿ", hi: "ನಮಸ್ಕಾರ", home: "ಕ್ಯಾಂಪಸ್ ಹೋಮ್", next: "ನಿಮ್ಮ ಮುಂದಿನ ಪಿಕಪ್", token: "ಪಿಕಪ್ ಟೋಕನ್", view: "ಆರ್ಡರ್‌ಗಳನ್ನು ನೋಡಿ", explore: "ಅಂಗಡಿಗಳನ್ನು ನೋಡಿ",
+      foodT: "ಆಹಾರ ಮತ್ತು ತಿಂಡಿ", printT: "ಪ್ರಿಂಟ್ ಮತ್ತು ಜೆರಾಕ್ಸ್", campusT: "ಕ್ಯಾಂಪಸ್ ಅಂಗಡಿಗಳು", trackD: "ಪಿಕಪ್ ಟೋಕನ್ ಮತ್ತು ಲೈವ್ ಸ್ಥಿತಿ", foodS: "ಹತ್ತಿರದ ಮೆನು ನೋಡಿ ಮತ್ತು ಮುಂಚಿತವಾಗಿ ಆರ್ಡರ್ ಮಾಡಿ", printS: "PDF ಕಳುಹಿಸಿ, ಸಿದ್ಧವಾದಾಗ ಪಡೆಯಿರಿ", shopsS: "ಸ್ಟೇಷನರಿ, ತಿಂಡಿ, ಪ್ರಿಂಟಿಂಗ್ ಮತ್ತು ಇನ್ನಷ್ಟು",
+      helper: "ಧ್ವನಿಯಿಂದ ಅಂಗಡಿ ನಿರ್ವಹಿಸಿ", helperD: "ಕನ್ನಡ, ಹಿಂದಿ ಅಥವಾ ಇಂಗ್ಲಿಷ್‌ನಲ್ಲಿ ಮಾತನಾಡಿ. ಬದಲಾವಣೆ ಉಳಿಸಲು ಮೊದಲು ನಿಮ್ಮ ದೃಢೀಕರಣ ಬೇಕು.", request: "ನಿಮ್ಮ ವಿನಂತಿ", speak: "ಮಾತನಾಡಿ", ask: "ಕೇಳಿ", confirm: "ಹೌದು, ಉಳಿಸಿ", discard: "ಬೇಡ", done: "ಆಯಿತು.", eg: "ಉದಾ: ಇಂದಿನ ಮಾರಾಟ, ಮೆನು ಅಥವಾ ಆರ್ಡರ್‌ಗಳು" },
+  };
+  let lang = (() => { try { const l = localStorage.getItem("cvd_lang"); return COPY[l] ? l : "en"; } catch (e) { return "en"; } })();
+  const tr = (k) => (COPY[lang] && COPY[lang][k]) || COPY.en[k];
+  function setLang(l) { if (!COPY[l]) return; lang = l; try { localStorage.setItem("cvd_lang", l); } catch (e) {} document.documentElement.lang = { en: "en", hi: "hi", kn: "kn" }[l]; }
+
+  /* service groups, matched the same way as the app */
+  const SERVICES = {
+    food: { icon: "🍽️", title: "foodT", sub: "food", tint: "#fde3d2", matches: (v) => /food|snack|juice|tiffin|caf[eé]|canteen|tea|meal/i.test(v.category || "") },
+    printing: { icon: "🖨️", title: "printT", sub: "print", tint: "#e9e9f0", matches: (v) => !!v.print || /print|xerox/i.test(v.category || "") },
+    campus: { icon: "🏪", title: "campusT", sub: "shops", tint: "#dfe9df", matches: (v) => !SERVICES.food.matches(v) && !SERVICES.printing.matches(v) },
+  };
 
   function hoursInfo(v) {
     const m = nowMin();
@@ -92,12 +117,14 @@
       <header class="topbar">
         <a href="#/" class="brand"><span class="brand-mark">CV</span><span>Campus<br>Vendors</span></a>
         <nav class="mainnav">
-          ${link("#/", "Directory", "home")}
-          ${link("#/print", "Print job", "print")}
-          ${link("#/orders", "My orders", "orders", live)}
-          ${link("#/dashboard", "For vendors", "dashboard")}
+          ${link("#/", "Home", "home")}
+          ${link("#/explore", "Explore", "explore")}
+          ${link("#/print", "Print", "print")}
+          ${link("#/orders", "Orders", "orders", live)}
+          ${link("#/dashboard", "Shop", "dashboard")}
           ${link("#/about", "About", "about")}
         </nav>
+        <nav class="tabbar" aria-label="App sections">${[["#/", "🏠", "Home", "home"], ["#/explore", "🧭", "Explore", "explore"], ["#/orders", "🧾", "Orders", "orders"], ["#/dashboard", "🏪", "Shop", "dashboard"], ["#/about", "ℹ️", "About", "about"]].map(([h, i, l, k]) => `<a href="${h}" class="${active === k ? "on" : ""}"><span aria-hidden="true">${i}</span>${l}${k === "orders" && live ? `<b class="badge">${live}</b>` : ""}</a>`).join("")}</nav>
         <a href="#/cart" class="cartbtn ${cartN ? "has" : ""}" aria-label="Cart">🛒<span>${cartN || ""}</span></a>
         ${(() => {
           const me = S.student();
@@ -340,7 +367,8 @@
           <span class="initials lg">${esc(initials(me.name))}</span>
           <div class="grow"><h2>${esc(me.name)}</h2><div class="muted">${esc(me.cls)}</div><div class="muted">📞 ${esc(me.phone || "—")}</div><div class="muted">✉️ ${esc(me.email)}</div></div>
         </div>
-        ${me.strikes ? strikeWarning() : `<div class="card small muted">✓ Good standing. Remember: if you order and don't collect, you get one warning. A second time blocks your account permanently.</div>`}
+        ${trustPanel(me)}
+        ${me.strikes ? strikeWarning() : `<div class="card small muted">✓ Good standing. ${warnRule()}</div>`}
         <form id="sedit" class="card form">
           <h3>Update your details</h3>
           <div class="row2">
@@ -352,6 +380,10 @@
         <div class="stack">
           <a class="btn" href="#/orders">My orders${live ? ` · ${live} in progress` : ` (${os.length})`}</a>
           <button class="btn" id="slogout">Log out</button>
+        </div>
+        <div class="card"><h3>Privacy and account data</h3>
+          <p class="small muted">See what we store, or permanently delete your account, orders and uploads. Deletion is confirmed by an email link.</p>
+          <div class="inline wrapline"><a class="btn" target="_blank" rel="noopener" href="${esc(S.apiBase())}/api/mobile/privacy">Privacy and account data</a><a class="btn danger-btn" target="_blank" rel="noopener" href="${esc(S.apiBase())}/api/mobile/delete-account">Delete account</a></div>
         </div>
         <div class="card"><h3>Personalised suggestions</h3>
           <label class="switch"><input type="checkbox" id="persoToggle" ${!(window.Analytics && window.Analytics.recs() && window.Analytics.recs().personalised === false) ? "checked" : ""}><span></span> Use my order history to suggest items</label>
@@ -374,12 +406,27 @@
     document.getElementById("slogout").onclick = async () => { S.clearCart(); await Auth.logout(); toast("Logged out"); location.hash = "#/"; };
   }
 
-  /* shown to a student with one uncollected order */
+  /* the same rule as the server and the mobile app */
+  function warnRule() { return "Each cancellation or missed pickup is a warning; your next order then includes a 5%, 10% or 15% fee for the shop. After three warnings, one more bans ordering."; }
+  /* shown to a student with warnings */
   function strikeWarning() {
-    const n = Auth.noShows[0];
+    const me = S.student() || {};
+    const n = (Auth.noShows || [])[0];
+    const fee = me.warningFeePercent ? ` Your next order includes a <b>${me.warningFeePercent}% fee</b> that goes to the shop.` : "";
     return `<div class="strike">
-      <b>⚠️ Warning: you didn't collect an order</b>
-      <p>${n ? `Order <b>${esc(n.token)}</b> at ${esc(n.shop)} was marked <i>not collected</i> on ${new Date(n.at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}. ` : ""}This is your one warning. <b>If it happens again, your account will be permanently blocked</b> and can never be used on this website again.</p>
+      <b>⚠️ Warnings: ${me.strikes || 0} of 3</b>
+      <p>${n ? `Order <b>${esc(n.token)}</b> at ${esc(n.shop)} was marked <i>missed pickup</i> on ${new Date(n.at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}. ` : ""}${fee} ${me.strikes >= 3 ? "<b>One more cancellation or missed pickup bans ordering.</b>" : warnRule()}</p>
+    </div>`;
+  }
+
+  /* the trust score, exactly as the app shows it (computed on the server) */
+  function trustPanel(me) {
+    const t = me.trust || { score: 80, level: "New", completed: 0, cancelled: 0, missed: 0 };
+    return `<div class="card trust">
+      <h3>Your trust score</h3><p class="small muted">A clear score based only on your Campus Vendors order history.</p>
+      <div class="trust-row"><b class="trust-score">${t.score}<span> / 100</span></b><span class="pill pill-open"><i></i>${esc(t.level || "New")}</span></div>
+      <p class="small">${t.completed || 0} collected · ${t.cancelled || 0} cancelled · ${t.missed || 0} missed pickups · Warnings: ${me.strikes || 0}</p>
+      <p class="small muted">New accounts start at 80. Collected orders can add points; cancellations and missed pickups lower the score. Shops can see it as context when reviewing an order. It is never used to change prices.</p>
     </div>`;
   }
 
@@ -402,7 +449,7 @@
   }
 
   /* ---------- HOME / directory ---------- */
-  const ui = { q: "", cat: "All", openOnly: false, sort: "wait" };
+  const ui = { q: "", cat: "All", openOnly: false, sort: "wait", service: null };
 
   function vendorCard(v) {
     const h = hoursInfo(v);
@@ -437,6 +484,7 @@
   function filteredVendors() {
     const q = ui.q.trim().toLowerCase();
     let list = S.state.vendors.filter((v) => {
+      if (ui.service && SERVICES[ui.service] && !SERVICES[ui.service].matches(v)) return false;
       if (ui.cat !== "All" && v.category !== ui.cat) return false;
       if (ui.openOnly && v.status === "closed") return false;
       if (!q) return true;
@@ -478,8 +526,9 @@
     const busy = vs.filter((v) => v.status === "busy").length;
     const closed = vs.filter((v) => v.status === "closed").length;
     const cats = ["All", ...new Set(vs.map((v) => v.category))];
-    page("home", `
-      <section class="hero">
+    page(ui.exploreOnly ? "explore" : "home", `
+      ${ui.exploreOnly ? "" : appHome()}
+      <section class="hero ${ui.exploreOnly ? "" : "hero-compact"}">
         <div>
           <p class="eyebrow">Around ${esc(CFG.CAMPUS_NAME || "campus")} · live status</p>
           <h1>Know before<br>you walk over.</h1>
@@ -498,6 +547,7 @@
       </section>
 
       <section id="recs" aria-label="Suggestions"></section>
+      <h2 class="sec" id="exploreTitle">${tr("explore")}${ui.service ? ` · ${esc(tr(SERVICES[ui.service].title))} <button class="linkbtn" data-clear-service>Show all</button>` : ""}</h2>
       <section id="directory" class="toolbar">
         <input id="search" type="search" placeholder="Search a shop or item — try “dosa”, “xerox”, “graph book”" value="${esc(ui.q)}" autocomplete="off">
         <div class="chips">${cats.map((c) => `<button class="chip ${ui.cat === c ? "on" : ""}" data-cat="${esc(c)}">${esc(c)}</button>`).join("")}</div>
@@ -518,7 +568,60 @@
     search.addEventListener("input", (e) => { ui.q = e.target.value; renderGrid(); });
     document.getElementById("openOnly").addEventListener("change", (e) => { ui.openOnly = e.target.checked; renderGrid(); });
     document.getElementById("sort").addEventListener("change", (e) => { ui.sort = e.target.value; renderGrid(); });
+    bindAppHome();
     if (window.Analytics) window.Analytics.renderRecs(document.getElementById("recs"), () => { const b = document.querySelector(".cartbtn"); const n = S.cartCount(); if (b) { b.classList.toggle("has", n > 0); b.querySelector("span").textContent = n || ""; } toast("Added to cart"); });
+  }
+
+  /* the mobile app's home screen: welcome (guests) or greeting, language, carousel, services, next pickup */
+  function appHome() {
+    const me = S.student();
+    const slides = [
+      ["assets/campus-food.jpg", tr("food"), tr("foodS"), "food"],
+      ["assets/campus-print-hero.jpg", tr("print"), tr("printS"), "printing"],
+      ["assets/campus-shops-hero.jpg", tr("shops"), tr("shopsS"), "campus"],
+    ];
+    const mine = S.myOrders();
+    const next = mine.find((o) => o.status === "ready") || mine.find((o) => ["placed", "accepted"].includes(o.status));
+    const nextShop = next && S.vendor(next.vendorId);
+    const first = me && String(me.name || "").trim().split(/\s+/)[0];
+    return `
+      ${me ? `<section class="greet card"><h1>${esc(tr("hi"))}, ${esc(first)}</h1><p class="lead">${esc(tr("hello"))}</p></section>`
+        : `<section class="welcome">
+            <img src="assets/campus-food.jpg" alt="" class="welcome-img">
+            <div class="welcome-copy"><h1>Your campus, within reach.</h1><p>Find food, printing, and shops around RVCE.</p>
+              <div class="hero-cta"><a class="btn primary" href="#/login">Sign in with Gmail</a><a class="btn light" href="#/dashboard">For merchants</a></div></div>
+          </section>`}
+      <section class="langbar" aria-label="${esc(tr("lang"))}"><span class="small"><b>${esc(tr("lang"))}</b> · <span class="muted">website and shop helper</span></span>
+        <div class="langs" role="radiogroup">${LANGS.map(([c, n]) => `<button role="radio" aria-checked="${lang === c}" class="${lang === c ? "on" : ""}" data-lang="${c}">${n}</button>`).join("")}</div></section>
+      <section class="carousel-wrap"><div class="sec-row"><h2 class="sec">${esc(tr("features"))}</h2><span class="muted small">Auto preview · swipe to explore</span></div>
+        <div class="carousel" id="carousel">${slides.map(([img, t, sub, svc]) => `<a class="slide" href="#/explore/${svc}" style="background-image:linear-gradient(180deg,rgba(10,28,23,.05),rgba(10,28,23,.6)),url('${img}')"><b>${esc(t)}</b><span>${esc(sub)}</span></a>`).join("")}</div>
+        <div class="dots">${slides.map((_, i) => `<i class="${i ? "" : "on"}"></i>`).join("")}</div></section>
+      <section><div class="sec-row"><h2 class="sec">${esc(tr("services"))}</h2><a class="small strong-link" href="#/explore">${esc(tr("all"))} ›</a></div>
+        <div class="svc-grid">
+          ${Object.entries(SERVICES).map(([k, x]) => `<a class="svc card" href="#/explore/${k}"><span class="svc-ic" style="background:${x.tint}">${x.icon}</span><b>${esc(tr(x.title))}</b><span class="muted small">${esc(tr(x.sub))}</span></a>`).join("")}
+          <a class="svc card" href="#/orders"><span class="svc-ic" style="background:#f8ecd7">🧾</span><b>${esc(tr("track"))}</b><span class="muted small">${esc(tr("trackD"))}</span></a>
+        </div></section>
+      ${next ? `<section class="card nextpick"><div class="sec-row"><h3>${esc(tr("next"))}</h3><span class="ostatus os-${next.status}">${esc(ORDER_LABEL[next.status])}</span></div>
+        <p><b>${esc(nextShop ? nextShop.name : next.shopName || "Campus order")}</b> · ${esc(tr("token"))} <span class="token xs">${esc(next.token)}</span></p>
+        <a class="btn small" href="#/order/${esc(next.id)}">${esc(tr("view"))}</a></section>` : ""}`;
+  }
+  let carouselTimer = null;
+  function bindAppHome() {
+    app.querySelectorAll("[data-lang]").forEach((b) => b.onclick = () => { setLang(b.dataset.lang); keepScroll = true; route(); });
+    const clear = app.querySelector("[data-clear-service]");
+    if (clear) clear.onclick = () => { ui.service = null; location.hash = "#/explore"; };
+    clearInterval(carouselTimer);
+    const c = document.getElementById("carousel");
+    if (!c) return;
+    const dots = [...app.querySelectorAll(".dots i")];
+    const sync = () => { const i = Math.round(c.scrollLeft / Math.max(1, c.clientWidth)); dots.forEach((d, k) => d.classList.toggle("on", k === i)); };
+    c.addEventListener("scroll", sync, { passive: true });
+    const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!reduce) carouselTimer = setInterval(() => {
+      if (!document.body.contains(c)) return clearInterval(carouselTimer);
+      const i = (Math.round(c.scrollLeft / c.clientWidth) + 1) % dots.length;
+      c.scrollTo({ left: i * c.clientWidth, behavior: "smooth" });
+    }, 5000);
   }
 
   /* ---------- VENDOR detail ---------- */
@@ -650,6 +753,7 @@
             </select>
           </label>
           <label>Note for the shop <span class="muted small">(optional)</span><input name="note" maxlength="80" placeholder="Less sugar, extra chutney…"></label>
+          ${(S.student() || {}).warningFeePercent ? `<div class="note">⚠️ Because of a recent warning, this order includes a ${S.student().warningFeePercent}% fee that goes to the shop.</div>` : ""}
           <p class="muted small">Pay at the counter when you collect. Show your token number.</p>
           <button class="btn primary block" type="submit">Place pre-order · ${rupee(total)}</button>
         </form>
@@ -740,8 +844,8 @@
         <form id="printForm" class="card form">
           <input type="hidden" name="vendor" id="pshop" value="${sel}">
           <label class="drop" id="drop">
-            <input type="file" name="file" id="pfile" accept="application/pdf,.pdf,.doc,.docx,.ppt,.pptx,image/*" required>
-            <span id="dropText"><b>Choose a file</b> or drop it here<br><span class="muted small">PDF works best · up to 10 MB</span></span>
+            <input type="file" name="file" id="pfile" accept="application/pdf,.pdf" required>
+            <span id="dropText"><b>Choose a file</b> or drop it here<br><span class="muted small">PDF only · up to 10 MB</span></span>
           </label>
           <div class="row3">
             <label>Pages<input name="pages" id="ppages" type="number" min="1" max="999" value="1" required></label>
@@ -803,6 +907,7 @@
     async function onFile(file) {
       if (!file) return;
       if (file.size > 10 * 1024 * 1024) { toast("File is larger than 10 MB", "err"); fileIn.value = ""; return; }
+      if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") { toast("Please choose a PDF. Save Word or PowerPoint files as PDF first.", "err"); fileIn.value = ""; return; }
       document.getElementById("dropText").innerHTML = `<b>📎 ${esc(file.name)}</b><br><span class="muted small">${(file.size / 1024).toFixed(0)} KB</span>`;
       drop.classList.add("has");
       if (/pdf$/i.test(file.name) || file.type === "application/pdf") {
@@ -851,7 +956,8 @@
   /* ---------- ORDERS ---------- */
   const STEPS = ["placed", "accepted", "ready", "collected"];
   function progress(o) {
-    if (o.status === "no_show") return `<div class="alert">The shop marked this order as <b>not collected</b>. ${S.student() && S.student().strikes >= 1 ? "This counts as your warning. Next time your account will be permanently blocked." : ""}</div>`;
+    if (o.status === "no_show") return `<div class="alert">The shop marked this order as a <b>missed pickup</b>. This adds a warning to your account. ${warnRule()}</div>`;
+    if (o.status === "cancelled") return `<div class="alert">You cancelled this order. Cancellations count as warnings. ${warnRule()}</div>`;
     if (o.status === "rejected") return `<div class="alert">The shop couldn't take this order. Please contact them or try another shop.</div>`;
     const idx = STEPS.indexOf(o.status);
     return `<ol class="steps">${STEPS.map((s, i) => `<li class="${i <= idx ? "done" : ""} ${i === idx ? "cur" : ""}">${ORDER_LABEL[s]}</li>`).join("")}</ol>`;
@@ -874,9 +980,11 @@
       <div class="card">
         <ul class="summary">
           ${o.items.map((i) => `<li><span>${i.qty} × ${esc(i.name)}</span><span>${rupee(i.price * i.qty)}</span></li>`).join("")}
+          ${o.warningFee ? `<li><span>Warning fee for the shop (${o.warningFee.percent}%)</span><span>${rupee(o.warningFee.amount)}</span></li>` : ""}
           <li class="total"><span>Pay at counter</span><span>${rupee(o.total)}</span></li>
         </ul>
         ${o.print ? `<p class="small muted">📎 ${esc(o.print.fileName)}</p>` : ""}
+        ${o.status === "placed" ? `<button class="btn danger-btn" id="cancelOrder">Cancel order</button><p class="muted small">You can cancel until the shop accepts. ${warnRule()}</p>` : ""}
         ${o.note ? `<p class="small">Note: ${esc(o.note)}</p>` : ""}
       </div>
       ${o.status === "collected" && !o.rating ? ratingForm(o) : ""}
@@ -884,6 +992,17 @@
       <p class="muted small center">This page updates by itself when the shop changes your order.</p>
     `);
     bindRating(o);
+    const cb = document.getElementById("cancelOrder");
+    if (cb) cb.onclick = async () => {
+      if (!(await ask("Cancel this order? Repeated cancellations create warnings. After three warnings, another cancellation or missed pickup bans ordering.", "Cancel order"))) return;
+      cb.disabled = true;
+      const r = await S.cancelOrder(o.id);
+      if (r.error) { cb.disabled = false; return toast(r.error, "err"); }
+      const k = r.strike || {};
+      toast(k.blocked ? "Order cancelled. Your account has been banned after three warnings." : `Order cancelled. Warning ${k.strikes || ""} recorded${FEE_PERCENT[k.strikes] ? `: your next order includes a ${FEE_PERCENT[k.strikes]}% fee for the shop` : ""}.`, k.blocked ? "err" : "");
+      if (k.blocked) { await Auth.refresh?.(); }
+      keepScroll = true; route();
+    };
   }
 
   function ratingForm(o) {
@@ -966,130 +1085,214 @@
     location.hash = "#/dashboard/" + id;
   }
 
+  const vlog = { shop: "", email: "", codeSent: false, devCode: "" };
   function dashLogin() {
     page("dashboard", `
-      <h1>For vendors</h1>
-      <p class="lead">Update your status in one tap, mark items out of stock, and see pre-orders and print jobs as they come in. Free, no app to install.</p>
+      <h1>Merchant tools</h1>
+      <p class="lead">Update your status in one tap, mark items out of stock, see pre-orders and print jobs, and ask the shop helper. The same account works in the Campus Vendors app.</p>
       <div class="two-col even">
         <form id="vlogin" class="card form">
-          <h3>Log in to your shop</h3>
-          <label>Shop name
-            <input name="shop" required maxlength="40" list="shoplist" autocomplete="off" placeholder="Start typing your shop's name">
-            <datalist id="shoplist">${S.state.vendors.map((v) => `<option value="${esc(v.name)}">`).join("")}</datalist>
-          </label>
-          <div class="row2">
-            <label>Pincode<input name="pincode" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="e.g. ${esc(DEFAULT_PINCODE)}"></label>
-            <label>Phone number<input name="phone" type="tel" required inputmode="numeric" pattern="[0-9]{10}" maxlength="10" placeholder="Shop's 10-digit number"></label>
-          </div>
-          <button class="btn primary block">Open dashboard</button>
-          <p class="muted small">Use the phone number registered with your shop. Logging in for the first time to a shop with no number yet saves the number you enter. Tip: open the student view in another tab to watch updates appear live.</p>
+          <h3>Merchant sign-in</h3>
+          <p class="small muted">${vlog.codeSent ? `Enter the six-digit code sent to ${esc(vlog.email)}.` : "Use the Gmail address on your approved shop application."}</p>
+          ${vlog.codeSent ? `
+            <label>Six-digit code<input name="code" required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"></label>
+            ${vlog.devCode ? `<p class="small muted">Local development code: <b>${esc(vlog.devCode)}</b></p>` : ""}
+            <button class="btn primary block">Verify code</button>
+            <button type="button" class="linkbtn" id="vrestart">Use a different shop or request a new code</button>`
+          : `
+            <label>Shop name
+              <input name="shop" required maxlength="40" list="shoplist" autocomplete="off" value="${esc(vlog.shop)}" placeholder="Start typing your shop's name">
+              <datalist id="shoplist">${S.state.vendors.map((v) => `<option value="${esc(v.name)}">`).join("")}</datalist>
+            </label>
+            <label>Owner Gmail<input name="email" type="email" required autocomplete="email" value="${esc(vlog.email)}" placeholder="you@gmail.com"></label>
+            <button class="btn primary block">Email me a sign-in code</button>`}
+          <details class="small oldlogin"><summary>Shop listed before applications? Log in with pincode and phone</summary>
+            <div class="row2"><label>Pincode<input id="oldPin" inputmode="numeric" maxlength="6" placeholder="${esc(DEFAULT_PINCODE)}"></label><label>Phone number<input id="oldPhone" type="tel" inputmode="numeric" maxlength="10"></label></div>
+            <button type="button" class="btn block" id="oldLogin">Log in</button>
+          </details>
         </form>
         <div class="card newshop">
-          <h3>New here? Open your shop</h3>
-          <p class="muted">Run a tea stall, print shop, tiffin centre or any small shop near campus? List it for free in about two minutes. Students will see your status, menu and prices, and can pre-order.</p>
+          <h3>Register a shop</h3>
+          <p class="muted">Run a tea stall, print shop, tiffin centre or any small shop near campus? Send the details below. The admin reviews every application, and we email you when your shop is approved.</p>
           <ul class="plain small">
             <li>✓ No fees, no app to install</li>
             <li>✓ Set your own timings and prices</li>
             <li>✓ Take pre-orders and print jobs</li>
           </ul>
-          <a class="btn primary block" href="#/dashboard/new">Open a new shop →</a>
+          <a class="btn primary block" href="#/dashboard/new">Apply to list your shop →</a>
         </div>
       </div>
+      <p class="small"><a href="${esc(S.apiBase())}/api/mobile/privacy" target="_blank" rel="noopener">Privacy and account data</a></p>
     `);
-    document.getElementById("vlogin").onsubmit = async (e) => {
+    const f = document.getElementById("vlogin");
+    const restart = document.getElementById("vrestart");
+    if (restart) restart.onclick = () => { vlog.codeSent = false; vlog.devCode = ""; dashLogin(); };
+    f.onsubmit = async (e) => {
       e.preventDefault();
-      const f = e.target;
-      const pincode = f.pincode.value.replace(/\D/g, "");
-      const phone = f.phone.value.replace(/\D/g, "").slice(-10);
-      if (!f.shop.value.trim()) return toast("Enter your shop's name", "err");
-      if (!/^\d{6}$/.test(pincode)) return toast("Pincode must be 6 digits", "err");
-      if (!/^\d{10}$/.test(phone)) return toast("Enter the shop's 10-digit phone number", "err");
-      const btn = f.querySelector("button"); btn.disabled = true;
-      const r = await S.vendorLogin(f.shop.value.trim(), pincode, phone);
+      const btn = f.querySelector("button.primary"); btn.disabled = true;
+      if (!vlog.codeSent) {
+        vlog.shop = f.shop.value.trim(); vlog.email = f.email.value.trim().toLowerCase();
+        const r = await S.vendorSendCode(vlog.shop, vlog.email);
+        btn.disabled = false;
+        if (r.error) return toast(r.error, "err");
+        vlog.codeSent = true; vlog.devCode = r.devCode || "";
+        toast("Code sent to " + vlog.email);
+        return dashLogin();
+      }
+      const r = await S.vendorVerify(vlog.shop, vlog.email, f.code.value.trim());
       btn.disabled = false;
       if (r.error) return toast(r.error, "err");
-      if (r.claimed) toast("Phone number saved to your shop", "ok");
+      vlog.codeSent = false; vlog.devCode = "";
+      loginAs(r.vendorId);
+    };
+    document.getElementById("oldLogin").onclick = async () => {
+      const shop = (f.shop && f.shop.value.trim()) || vlog.shop;
+      const pincode = document.getElementById("oldPin").value.replace(/\D/g, ""), phone = document.getElementById("oldPhone").value.replace(/\D/g, "").slice(-10);
+      if (!shop) return toast("Enter your shop's name above", "err");
+      if (!/^\d{6}$/.test(pincode)) return toast("Pincode must be 6 digits", "err");
+      if (!/^\d{10}$/.test(phone)) return toast("Enter the shop's 10-digit phone number", "err");
+      const r = await S.vendorLogin(shop, pincode, phone);
+      if (r.error) return toast(r.error, "err");
       loginAs(r.vendorId);
     };
   }
 
   const EMOJIS = ["🏪", "☕", "🍛", "🥤", "🍔", "🍕", "🥪", "🍰", "🖨️", "📚", "✏️", "🧵", "💇", "📱", "🔧", "🧺"];
   function registerShop() {
-    const cats = [...new Set(S.state.vendors.map((v) => v.category))];
     page("dashboard", `
-      <a href="#/dashboard" class="back">← Back to vendor login</a>
-      <h1>Open a new shop</h1>
-      <p class="lead">Fill in your shop details. You can add menu items and prices from your dashboard straight after.</p>
+      <a href="#/dashboard" class="back">← Merchant sign-in</a>
+      <h1>Register a shop</h1>
+      <p class="lead">Add the required shop details below. We'll email you when the admin reviews it. After approval, sign in with the shop name and owner Gmail.</p>
       <form id="newShop" class="card form narrow-wide">
-        <h3>About your shop</h3>
         <label>Shop name<input name="name" required maxlength="40" placeholder="e.g. Sri Lakshmi Juice Centre"></label>
         <div class="row2">
-          <label>Category
-            <input name="category" required maxlength="24" list="catlist" placeholder="e.g. Juice & Chats">
-            <datalist id="catlist">${cats.map((c) => `<option value="${esc(c)}">`).join("")}</datalist>
-          </label>
-          <label>Icon
-            <select name="emoji">${EMOJIS.map((e) => `<option>${e}</option>`).join("")}</select>
-          </label>
+          <label>Category<input name="category" required maxlength="40" placeholder="Food, print, stationery…"></label>
+          <label>Location<input name="location" required maxlength="80" placeholder="e.g. Next to Gate 3"></label>
         </div>
         <div class="row2">
-          <label>Where is it?<input name="location" required maxlength="40" placeholder="e.g. Next to Gate 3"></label>
-          <label>Distance from campus (m)<input name="distance" type="number" min="0" max="5000" value="200" required></label>
+          <label>Phone (10 digits)<input name="phone" type="tel" required inputmode="numeric" pattern="[0-9]{10}" maxlength="10" placeholder="9876543210"></label>
+          <label>Owner Gmail<input name="ownerEmail" type="email" required placeholder="you@gmail.com"></label>
         </div>
-        <label>Pincode<input name="pincode" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" value="${esc(DEFAULT_PINCODE)}"></label>
-
-        <h3>Contact</h3>
         <div class="row2">
-          <label>Phone <span class="muted small">(you'll log in with this)</span><input name="phone" type="tel" required pattern="[0-9]{10}" maxlength="10" placeholder="10-digit number"></label>
-          <label>WhatsApp <span class="muted small">(optional)</span><input name="whatsapp" type="tel" pattern="[0-9]{10}" maxlength="10" placeholder="Same as phone if blank"></label>
+          <label>Opens at<input name="openTime" type="time" value="08:00" required></label>
+          <label>Closes at<input name="closeTime" type="time" value="20:00" required></label>
         </div>
-
-        <h3>Timings</h3>
-        <div class="row2">
-          <label>Opens at<input name="open1" type="time" value="08:00" required></label>
-          <label>Closes at<input name="close1" type="time" value="20:00" required></label>
-        </div>
-        <label class="switch"><input type="checkbox" id="split"><span></span> Closed for a break in the middle of the day</label>
-        <div class="row2" id="slot2" hidden>
-          <label>Reopens at<input name="open2" type="time" value="16:00"></label>
-          <label>Closes at<input name="close2" type="time" value="21:00"></label>
-        </div>
-
-        <h3>Print & xerox</h3>
-        <label class="switch"><input type="checkbox" name="isPrint" id="isPrint"><span></span> We take print jobs (students can upload files)</label>
+        <label class="switch"><input type="checkbox" name="printShop" id="isPrint"><span></span> Offers printing</label>
         <div class="row3" id="printRates" hidden>
-          <label>B/W per page (₹)<input name="bw" type="number" min="0" step="0.5" value="2"></label>
-          <label>Colour per page (₹)<input name="color" type="number" min="0" step="0.5" value="10"></label>
-          <label>Spiral binding (₹)<input name="binding" type="number" min="0" value="30"></label>
+          <label>B/W price per page (₹)<input name="printBw" type="number" min="0" step="0.5" value="2"></label>
+          <label>Colour price per page (₹)<input name="printColor" type="number" min="0" step="0.5" value="10"></label>
+          <label>Binding price (₹)<input name="printBinding" type="number" min="0" value="30"></label>
         </div>
-
-        <button class="btn primary block" type="submit">Open my shop</button>
+        <button class="btn primary block" type="submit">Submit shop application</button>
       </form>
     `);
     const f = document.getElementById("newShop");
-    document.getElementById("split").onchange = (e) => { document.getElementById("slot2").hidden = !e.target.checked; };
     document.getElementById("isPrint").onchange = (e) => { document.getElementById("printRates").hidden = !e.target.checked; };
     f.onsubmit = async (e) => {
       e.preventDefault();
-      const name = f.name.value.trim();
-      if (S.state.vendors.some((v) => v.name.toLowerCase() === name.toLowerCase())) return toast("A shop with this name is already listed", "err");
-      if (!/^\d{6}$/.test(f.pincode.value.trim())) return toast("Pincode must be 6 digits", "err");
-      const hours = [[f.open1.value, f.close1.value]];
-      if (document.getElementById("split").checked) hours.push([f.open2.value, f.close2.value]);
-      if (hours.some(([o, c]) => !o || !c || toMin(o) >= toMin(c))) return toast("Closing time must be after opening time", "err");
-      if (hours.length === 2 && toMin(hours[1][0]) < toMin(hours[0][1])) return toast("The second slot must start after the first one ends", "err");
-      const wa = f.whatsapp.value.trim() || f.phone.value.trim();
-      const m = nowMin();
-      const v = await S.addVendor({
-        name, category: f.category.value.trim(), emoji: f.emoji.value, location: f.location.value.trim(),
-        distance: Math.max(0, Number(f.distance.value) || 0), phone: f.phone.value.trim(), whatsapp: "91" + wa,
-        hours, pincode: f.pincode.value.trim(),
-        status: hours.some(([o, c]) => m >= toMin(o) && m < toMin(c)) ? "open" : "closed",
-        ...(f.isPrint.checked ? { print: { bw: Number(f.bw.value) || 0, color: Number(f.color.value) || 0, doubleSidedDiscount: 0.2, binding: Number(f.binding.value) || 0 } } : {}),
-      });
-      if (v.error) return toast(v.error, "err");
-      toast(`${v.name} is now listed. Add your menu next.`, "ok");
-      loginAs(v.id);
+      if (toMin(f.openTime.value) >= toMin(f.closeTime.value)) return toast("Closing time must be after opening time", "err");
+      const btn = f.querySelector("button[type=submit]"); btn.disabled = true;
+      const form = {
+        name: f.name.value.trim(), category: f.category.value.trim(), location: f.location.value.trim(), phone: f.phone.value.trim(),
+        ownerEmail: f.ownerEmail.value.trim().toLowerCase(), openTime: f.openTime.value, closeTime: f.closeTime.value, printShop: f.printShop.checked,
+        ...(f.printShop.checked ? { printBw: f.printBw.value, printColor: f.printColor.value, printBinding: f.printBinding.value } : {}),
+      };
+      const r = await S.applyShop(form);
+      btn.disabled = false;
+      if (r.error) return toast(r.error, "err");
+      page("dashboard", `<div class="empty big"><h2>Application received</h2><p class="muted">${r.ownerEmailSent ? "The reviewer and shop owner have been emailed." : "The reviewer has been emailed."} Your shop will appear after approval.</p><a class="btn primary" href="#/dashboard">Back to merchant sign-in</a></div>`);
+    };
+  }
+
+  /* ---------- shop helper (same endpoint as the app's voice assistant) ---------- */
+  const helperUi = { q: "", reply: "", action: null, working: false, listening: false };
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  function helperActionLabel(a) {
+    if (!a) return "";
+    return a.type === "shop_status" ? `Set shop ${a.status}` : a.type === "queue" ? `Set queue to ${a.queue}` : a.type === "announcement" ? `Save announcement: ${a.note}`
+      : a.type === "add_menu" ? `Add ${a.name} · ₹${a.price}` : a.type === "order_status" ? `Update pickup ${a.orderToken} to ${a.status}` : "";
+  }
+  function helperPanel(orders) {
+    const label = helperActionLabel(helperUi.action);
+    return `<section class="card helper">
+      <div class="sec-row"><h3>🎙️ ${esc(tr("helper"))}</h3><div class="langs sm">${LANGS.map(([c, n]) => `<button class="${lang === c ? "on" : ""}" data-lang-h="${c}">${n}</button>`).join("")}</div></div>
+      <p class="small muted">${esc(lang === "en" ? "Speak or type in English, Hindi or Kannada. Review and confirm before any shop change is saved." : tr("helperD"))}</p>
+      <label class="small">${esc(tr("request"))}<textarea id="hq" rows="2" maxlength="1000" placeholder="${esc(tr("eg"))}">${esc(helperUi.q)}</textarea></label>
+      <div class="inline wrapline">
+        ${SpeechRec ? `<button class="btn" id="hspeak" ${helperUi.working || helperUi.listening ? "disabled" : ""}>🎤 ${helperUi.listening ? "Listening…" : esc(tr("speak"))}</button>` : ""}
+        <button class="btn primary" id="hask" ${helperUi.working ? "disabled" : ""}>💬 ${helperUi.working ? "Please wait…" : esc(tr("ask"))}</button>
+      </div>
+      ${helperUi.reply ? `<p class="helper-reply" role="status">${esc(helperUi.reply)}</p>` : ""}
+      ${label ? `<div class="note big"><b>${esc(label)}</b><div class="small muted">Confirm this suggested change</div>
+        <div class="inline"><button class="btn primary" id="hconfirm">✓ ${esc(tr("confirm"))}</button><button class="btn" id="hdiscard">${esc(tr("discard"))}</button></div></div>` : ""}
+      <p class="small muted">${orders.length ? `${orders.length} shop order${orders.length === 1 ? "" : "s"} available for status updates.` : "Ask about today's sales, menu, queue, or recent orders."}${SpeechRec ? "" : " Voice input needs Chrome or Edge; you can type instead."}</p>
+    </section>`;
+  }
+  function bindHelper(id, rerender) {
+    const box = document.getElementById("hq");
+    if (!box) return;
+    box.oninput = () => { helperUi.q = box.value; };
+    app.querySelectorAll("[data-lang-h]").forEach((b) => b.onclick = () => { setLang(b.dataset.langH); rerender(); });
+    const submit = async (text) => {
+      const clean = String(text || "").trim();
+      if (!clean || helperUi.working) return;
+      helperUi.working = true; helperUi.action = null; rerender();
+      const r = await S.askHelper(clean, lang);
+      helperUi.working = false;
+      helperUi.reply = r.error ? r.error : r.reply || "";
+      helperUi.action = r.error ? null : r.action || null;
+      rerender();
+      if (!r.error && r.reply) speakReply(r.reply);
+    };
+    /* server voice (ElevenLabs) when configured; otherwise the browser's own speech */
+    const speakReply = async (text) => {
+      if (!helperUi.noServerVoice) {
+        const sp = await S.helperSpeech(text, lang);
+        if (sp.audioBase64) { try { await new Audio("data:audio/mpeg;base64," + sp.audioBase64).play(); return; } catch (e) {} }
+        if (sp.status === 503) helperUi.noServerVoice = true;
+      }
+      if (!window.speechSynthesis) return;
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = { en: "en-IN", hi: "hi-IN", kn: "kn-IN" }[lang] || "en-IN";
+      const voice = speechSynthesis.getVoices().find((v) => v.lang === u.lang) || speechSynthesis.getVoices().find((v) => v.lang.startsWith(u.lang.slice(0, 2)));
+      if (voice) u.voice = voice;
+      if (voice || lang === "en") { speechSynthesis.cancel(); speechSynthesis.speak(u); }
+    };
+    document.getElementById("hask").onclick = () => submit(helperUi.q);
+    const sb = document.getElementById("hspeak");
+    if (sb) sb.onclick = () => {
+      const rec = new SpeechRec();
+      rec.lang = { en: "en-IN", hi: "hi-IN", kn: "kn-IN" }[lang] || "en-IN";
+      rec.interimResults = true; rec.maxAlternatives = 1;
+      rec.onstart = () => { helperUi.listening = true; helperUi.q = ""; rerender(); };
+      rec.onresult = (ev) => {
+        const res = ev.results[ev.results.length - 1];
+        helperUi.q = res[0].transcript;
+        const b = document.getElementById("hq"); if (b) b.value = helperUi.q;
+        if (res.isFinal) { helperUi.listening = false; submit(helperUi.q); }
+      };
+      rec.onerror = (ev) => { helperUi.listening = false; if (!["no-speech", "aborted"].includes(ev.error)) toast("Voice input unavailable. Type your request instead.", "err"); rerender(); };
+      rec.onend = () => { if (helperUi.listening) { helperUi.listening = false; rerender(); } };
+      try { rec.start(); } catch (e) { toast("Voice input unavailable. Type your request instead.", "err"); }
+    };
+    const dc = document.getElementById("hdiscard");
+    if (dc) dc.onclick = () => { helperUi.action = null; rerender(); };
+    const cf = document.getElementById("hconfirm");
+    if (cf) cf.onclick = async () => {
+      const a = helperUi.action, v = S.vendor(id);
+      if (!a || !v) return;
+      let r = {};
+      if (a.type === "shop_status") S.updateVendor(id, { status: a.status, ...(a.status === "closed" ? { queue: 0 } : {}) });
+      else if (a.type === "queue") S.updateVendor(id, { queue: Math.max(0, Math.min(200, Number(a.queue) || 0)) });
+      else if (a.type === "announcement") S.updateVendor(id, { note: String(a.note || "").slice(0, 80) });
+      else if (a.type === "add_menu") S.updateVendor(id, { menu: [...v.menu, { id: "m" + Date.now(), name: String(a.name).slice(0, 40), price: Math.max(0, Number(a.price) || 0), inStock: true, cat: "Menu" }] });
+      else if (a.type === "order_status") {
+        const o = S.vendorOrders(id).find((x) => x.token === a.orderToken);
+        r = o ? await S.setOrderStatus(o.id, a.status) : { error: "That order wasn't found. Refresh and try again." };
+      }
+      helperUi.action = null;
+      helperUi.reply = r.error ? r.error : tr("done");
+      rerender();
     };
   }
 
@@ -1102,7 +1305,7 @@
       new: orders.filter((o) => o.status === "placed"),
       accepted: orders.filter((o) => o.status === "accepted"),
       ready: orders.filter((o) => o.status === "ready"),
-      done: orders.filter((o) => ["collected", "rejected", "no_show"].includes(o.status)),
+      done: orders.filter((o) => ["collected", "rejected", "no_show", "cancelled"].includes(o.status)),
     };
     const todaySales = orders.filter((o) => o.status === "collected" && new Date(o.createdAt).toDateString() === new Date().toDateString()).reduce((a, o) => a + o.total, 0);
     const waShare = encodeURIComponent(`${v.emoji} ${v.name} is ${STATUS_LABEL[v.status].toUpperCase()} now${v.status !== "closed" ? ` · ~${waitMin(v)} min wait` : ""}.${v.note ? " " + v.note : ""} See menu & pre-order on Campus Vendors.`);
@@ -1130,6 +1333,8 @@
         <a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/?text=${waShare}">💬 Share status on WhatsApp</a>
       </section>
 
+      ${helperPanel(orders)}
+
       <section class="card">
         <div class="tabs">
           ${[["new", "New"], ["accepted", "Preparing"], ["ready", "Ready"], ["done", "Done"]].map(([k, l]) => `<button class="${dashUi.tab === k ? "on" : ""}" data-tab="${k}">${l}<b class="badge ${buckets[k].length ? "" : "zero"}">${buckets[k].length}</b></button>`).join("")}
@@ -1139,13 +1344,15 @@
             <div class="order">
               <div class="order-top"><span class="token sm">${esc(o.token)}</span><div class="grow"><b>${esc(o.student.name)}</b> <span class="muted small">${esc(o.student.cls || o.student.usn || "")}${o.student.phone ? ` · <a href="tel:${esc(o.student.phone)}">📞 ${esc(o.student.phone)}</a>` : ""}${o.student.email ? ` · <a href="mailto:${esc(o.student.email)}">✉️ ${esc(o.student.email)}</a>` : ""}</span><div class="muted small">${o.type === "print" ? "🖨️ Print job" : "🍽️ Pre-order"} · ${clock(o.createdAt)} · Pickup ${o.pickup === "ASAP" ? "ASAP" : fmtTime(o.pickup)}</div></div><b>${rupee(o.total)}</b></div>
               <ul class="plain small">${o.items.map((i) => `<li>${i.qty} × ${esc(i.name)}</li>`).join("")}</ul>
+              ${o.student && o.student.trust ? `<div class="small trustline">🛡️ Customer trust: <b>${o.student.trust.score}/100</b> · ${esc(o.student.trust.level || "New")} <span class="muted">· ${o.student.trust.completed || 0} collected · ${o.student.trust.cancelled || 0} cancelled · ${o.student.trust.missed || 0} missed</span></div>` : ""}
+              ${o.warningFee ? `<div class="small">Collect ${rupee(o.total)} · includes ${o.warningFee.percent}% merchant bonus</div>` : ""}
               ${o.print ? `<div class="small">📎 ${esc(o.print.fileName)} ${o.print.hasFile ? `<button class="linkbtn" data-file="${o.id}">Download</button>` : `<span class="muted">(too large to keep in demo storage)</span>`}</div>` : ""}
               ${o.note ? `<div class="small note">“${esc(o.note)}”</div>` : ""}
               <div class="order-actions">
                 ${o.status === "placed" ? `<button class="btn primary" data-o="${o.id}" data-s="accepted">Accept</button><button class="btn" data-o="${o.id}" data-s="rejected">Decline</button>` : ""}
                 ${o.status === "accepted" ? `<button class="btn primary" data-o="${o.id}" data-s="ready">Mark ready</button>` : ""}
-                ${o.status === "ready" ? `<button class="btn primary" data-o="${o.id}" data-s="collected">Collected & paid</button><button class="btn danger-btn" data-noshow="${o.id}">Not collected</button>` : ""}
-                ${o.status === "no_show" ? `<span class="ostatus os-no_show">Not collected · reported</span>` : ""}
+                ${o.status === "ready" ? `<button class="btn primary" data-o="${o.id}" data-s="collected">Collected & paid</button><button class="btn danger-btn" data-noshow="${o.id}">Mark missed pickup</button>` : ""}
+                ${o.status === "no_show" ? `<span class="ostatus os-no_show">Missed pickup · reported</span>` : ""}${o.status === "cancelled" ? `<span class="ostatus os-rejected">Cancelled by student</span>` : ""}
                 ${o.rating ? `<span class="small">${"★".repeat(o.rating.stars)} ${esc(o.rating.comment || "")}</span>` : ""}
               </div>
             </div>`).join("") || `<p class="muted center">Nothing here right now.</p>`}
@@ -1189,6 +1396,7 @@
     `);
 
     const rerender = () => { keepScroll = true; dashboard(id); };
+    bindHelper(id, rerender);
     const cur = () => S.vendor(id) || v; // the latest copy of this shop, not the one the page was drawn with
     app.querySelectorAll("[data-status]").forEach((b) => b.onclick = () => { S.updateVendor(id, { status: b.dataset.status, queue: b.dataset.status === "closed" ? 0 : cur().queue }); toast("Status: " + STATUS_LABEL[b.dataset.status]); rerender(); });
     app.querySelectorAll("[data-queue]").forEach((b) => b.onclick = () => {
@@ -1207,12 +1415,12 @@
     app.querySelectorAll("[data-noshow]").forEach((b) => b.onclick = async () => {
       const o = S.state.orders.find((x) => x.id === b.dataset.noshow);
       if (!o) return;
-      if (!(await ask(`Mark ${o.token} (${o.student.name}) as NOT collected? The student gets a warning the first time and is permanently blocked the second time.`, "Not collected"))) return;
+      if (!(await ask(`Mark ${o.token} (${o.student.name}) as a missed pickup? The student gets a warning; after three warnings, one more bans ordering.`, "Mark missed pickup"))) return;
       b.disabled = true;
       const r = await S.setOrderStatus(o.id, "no_show"); // the server records the warning / block
       if (r.error) { b.disabled = false; return toast("Couldn't report it: " + r.error, "err"); }
       const k = r.strike || {};
-      toast(k.blocked ? `${o.student.name} has been permanently blocked (2nd uncollected order)` : `${o.student.name} has been warned (1st uncollected order)`, k.blocked ? "err" : "ok");
+      toast(k.blocked ? `${o.student.name} is now banned from ordering (after three warnings)` : `${o.student.name} has been warned (${k.strikes || 1} of 3)`, k.blocked ? "err" : "ok");
       rerender();
     });
     app.querySelectorAll("[data-file]").forEach((b) => b.onclick = async () => {
@@ -1295,6 +1503,9 @@
               </div>`;
             }).join("")}</div>` : `<p class="muted small">Nothing yet. Anything you send shows up here with its status.</p>`}
           </div>
+          <form class="card form" id="teamFb"><h3>Message the team</h3><p class="muted small">Your message is emailed to the Campus Vendors admin, the same as in the app.</p>
+            <textarea name="message" rows="3" minlength="5" maxlength="600" required placeholder="Share feedback with the team"></textarea>
+            <button class="btn" type="submit">✉️ Send feedback</button></form>
           <div class="card"><h3>Other ways to reach us</h3><p class="muted small">Talk to any of us on campus, or rate a shop from your order page after you collect.</p></div>
         </aside>
       </div>
@@ -1320,6 +1531,15 @@
         <div><b>4</b><span>Students scan a QR poster or open the link</span></div>
       </div>
     `);
+    document.getElementById("teamFb").onsubmit = async (e) => {
+      e.preventDefault();
+      if (!S.student()) return needStudent();
+      const f = e.target, btn = f.querySelector("button"); btn.disabled = true;
+      const r = await S.teamFeedback(f.message.value.trim());
+      btn.disabled = false;
+      if (r.error) return toast(r.error, "err");
+      f.reset(); toast("Feedback emailed to the team" + (r.ref ? ` · ref ${r.ref}` : ""), "ok");
+    };
     const f = document.getElementById("fbForm");
     if (fbDraft) { // restore what was typed before logging in
       f.querySelector(`input[value="${fbDraft.type}"]`).checked = true;
@@ -1374,7 +1594,12 @@
     if (/^(access_token|error|code)=/.test(h)) return home(); // leftovers of an email sign-in link
     const [a, b] = h.split("/");
     switch (a) {
-      case "": return home();
+      case "": ui.exploreOnly = false; return home();
+      case "explore": {
+        ui.exploreOnly = true; ui.service = SERVICES[b] ? b : null;
+        home();
+        return;
+      }
       case "vendor": return vendorPage(b);
       case "cart": return cartPage();
       case "print": return printPage(b);

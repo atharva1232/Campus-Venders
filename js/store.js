@@ -91,9 +91,11 @@
       return me ? this.state.orders.filter((o) => o.student && o.student.id === me.id).sort((a, b) => b.createdAt - a.createdAt) : [];
     },
     vendorOrders(vendorId) { return this.state.orders.filter((o) => o.vendorId === vendorId).sort((a, b) => b.createdAt - a.createdAt); },
-    /* returns the saved order, or { error } */
+    /* returns the saved order, or { error }. Uses the same endpoint and rules as the mobile app
+       (warnings, merchant fee, idempotent retries via requestId). */
     async placeOrder(order, file) {
-      const d = await api("POST", "/api/orders", { ...order, file });
+      const requestId = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2) + "-web").replace(/[^a-zA-Z0-9-]/g, "");
+      const d = await api("POST", "/api/mobile/orders", { ...order, file, requestId });
       if (d.error) return d;
       this.state.orders.unshift(d.order);
       this.save();
@@ -101,11 +103,21 @@
     },
     /* shop changes an order's status; for "no_show" the result says whether the student was warned or blocked */
     async setOrderStatus(id, status) {
-      const d = await api("PUT", "/api/vendor/orders/" + encodeURIComponent(id), { status });
+      const d = await api("PUT", "/api/mobile/vendor/orders/" + encodeURIComponent(id), { status });
       if (d.error) return d;
       const o = this.state.orders.find((x) => x.id === id);
       if (o) { o.status = status; o.updatedAt = Date.now(); }
       this.save();
+      return d;
+    },
+    /* student cancels an order the shop hasn't accepted yet; result.strike = { strikes, blocked } */
+    async cancelOrder(id) {
+      const d = await api("PUT", "/api/mobile/orders/" + encodeURIComponent(id) + "/cancel", {});
+      if (d.error) return d;
+      const o = this.state.orders.find((x) => x.id === id);
+      if (o) o.status = "cancelled";
+      this.save();
+      await this.sync();
       return d;
     },
     async rate(orderId, stars, comment) {
@@ -125,6 +137,21 @@
       if (!d.error) { set(VENDOR_KEY, d.token); await this.sync(); }
       return d;
     },
+    /* merchant sign-in, same as the app: approved shop name + owner Gmail → emailed code */
+    vendorSendCode(shop, email) { return api("POST", "/api/mobile/vendor/send-code", { shop, email }); },
+    async vendorVerify(shop, email, code) {
+      const d = await api("POST", "/api/mobile/vendor/verify", { shop, email, code });
+      if (!d.error) { set(VENDOR_KEY, d.token); await this.sync(); }
+      return d;
+    },
+    /* new shop: an application the administrator approves, as in the app */
+    applyShop(form) { return api("POST", "/api/mobile/vendor-applications", form); },
+    /* shop helper: answers questions and suggests changes the merchant confirms */
+    askHelper(text, language) { return api("POST", "/api/mobile/vendor/assistant", { text, language }); },
+    helperSpeech(text, language) { return api("POST", "/api/mobile/vendor/assistant/speech", { text, language }); },
+    /* general feedback emailed to the Campus Vendors team (the app's About page) */
+    teamFeedback(message) { return api("POST", "/api/mobile/feedback", { message }); },
+    apiBase() { return API; },
     async vendorLogout() { await api("POST", "/api/vendor/logout"); set(VENDOR_KEY, null); this.vendorId = null; },
     async addVendor(v) {
       const d = await api("POST", "/api/vendors", v);

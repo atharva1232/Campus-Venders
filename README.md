@@ -110,3 +110,23 @@ Details, methodology, deviations, API and schema: [`server/analytics/README.md`]
 cd server && npm ci && npm test   # unit + API tests
 npm run analytics:benchmark        # pipeline check on synthetic data (not accuracy)
 ```
+
+## Website matches the mobile app (v1.0.0 APK)
+
+The website now uses the same server endpoints and rules as the Campus Vendors Android app (`app-dev`, APK 1.0.0):
+
+| App feature | On the website |
+|---|---|
+| Home: "Your campus, within reach.", greeting, feature carousel, Food / Print / Campus shops / Track order, next pickup | Home page (`#/`), Explore with service filters (`#/explore/food`, `/printing`, `/campus`) |
+| English, हिन्दी, ಕನ್ನಡ | Language switch on Home and in the shop helper (remembered in the browser) |
+| Orders through `/api/mobile/orders` (idempotent `requestId`, warning fee) | Food pre-orders and PDF print jobs |
+| Cancel before acceptance; 3 warnings with 5/10/15% shop fee, then a ban | Cancel button on the order page; warning and fee shown at checkout and on the account page |
+| Trust score (score, level, collected / cancelled / missed) | Account page; merchants see customer trust on each order |
+| Merchant Gmail-code sign-in for approved shops | Shop → Merchant sign-in (older pincode + phone login kept for shops listed before applications) |
+| Register a shop → admin approval by email | Shop → Apply to list your shop |
+| Mark missed pickup, merchant bonus | Merchant dashboard |
+| Voice / text shop helper (`/api/mobile/vendor/assistant`) | "Talk to your shop helper" on the dashboard; voice input via the browser (Chrome/Edge); spoken replies via ElevenLabs when configured, otherwise the browser's voice |
+| Feedback emailed to the admin, Privacy and Delete account | About → Message the team; Account → Privacy and account data / Delete account |
+| Bottom tabs Home · Explore · Orders · Shop · About | Same tab bar on phones |
+
+Browser test for these features: `node test/e2e-server.js` then `python3 test/e2e_app_parity.py http://127.0.0.1:PORT /path/to/server.log`.
