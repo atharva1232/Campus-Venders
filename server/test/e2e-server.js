@@ -5,7 +5,7 @@ const fs = require("fs"), path = require("path"), vm = require("vm");
 const DB = require("../db");
 const { fakeDb } = require("./fakeMongo");
 DB.connect = async () => {
-  const names = ["students", "blockedEmails", "loginCodes", "sessions", "vendors", "vendorApplications", "orders", "printFiles", "noShows", "feedback", "counters", "loginEvents", "rateLimits", "stockEvents", "modelArtifacts", "predictions", "evaluations", "auditLog"];
+  const names = ["students", "blockedEmails", "loginCodes", "sessions", "vendors", "vendorApplications", "vendorAdminActions", "vendorDeletions", "orders", "printFiles", "noShows", "feedback", "counters", "loginEvents", "rateLimits", "stockEvents", "modelArtifacts", "predictions", "evaluations", "auditLog"];
   Object.assign(DB.col, fakeDb(names));
   const sb = { window: { SEED_VENDORS: [] } };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "..", "js", "data.js"), "utf8"), sb);
